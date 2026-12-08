@@ -266,21 +266,23 @@ function burst(n,conf){for(var i=0;i<n;i++){var p=document.createElement('div');
 
 /* music: supplied EPIC INVITES wedding soundtrack */
 var weddingSong=document.getElementById('weddingSong'),playing=false;
-function startMusic(){
+function startMusic(fromBeginning){
  if(!weddingSong)return;
  weddingSong.volume=.62;
+ if(fromBeginning){try{weddingSong.currentTime=0}catch(e){}}
  var p=weddingSong.play();
  if(p&&p.then){p.then(function(){playing=true;$('#mus').textContent='\u275A\u275A'}).catch(function(){playing=false;$('#mus').textContent='\u266B'})}
  else{playing=true;$('#mus').textContent='\u275A\u275A'}
 }
+['play','pause','ended'].forEach(function(type){weddingSong.addEventListener(type,function(){playing=!weddingSong.paused;$('#mus').textContent=playing?'\u275A\u275A':'\u266B'})});
 $('#mus').onclick=function(){
  if(!weddingSong)return;
  if(playing){weddingSong.pause();playing=false;this.textContent='\u266B'}
- else{startMusic()}
+ else{startMusic(false)}
 };
 /* open */
 function openInvite(){if(opened)return;opened=true;
- try{$('#book').classList.add('open');burst(24,false);startMusic()}catch(e){}
+ try{$('#book').classList.add('open');burst(24,false);startMusic(true)}catch(e){}
  setTimeout(show,1900)}
 function show(){$('#cover').classList.add('gone');document.body.classList.remove('lock');$('#mus').style.display='block';
  typeName($('#gn'),C.groom);setTimeout(function(){typeName($('#bn'),C.bride)},C.groom.length*140+500);
