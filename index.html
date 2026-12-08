@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EPIC INVITES — Create your invitation</title>
+<meta name="theme-color" content="#3b0718">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Montserrat:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{--maroon:#3b0718;--wine:#4b1023;--wine2:#5a192e;--gold:#d4af62;--gold2:#e9c879;--cream:#f5e8d7;--muted:#cdbcae;--line:rgba(212,175,98,.23);--panel:#260d15}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--maroon);color:var(--cream);font:14px/1.6 Montserrat,Arial,sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer}
+.topbar{height:76px;padding:0 clamp(20px,5vw,76px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:rgba(35,7,16,.94);position:sticky;top:0;z-index:20;backdrop-filter:blur(14px)}
+.brand{font:600 27px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:2px;color:var(--gold2);text-decoration:none}.brand span{color:var(--cream)}.nav{display:flex;gap:26px;align-items:center}.nav button{background:none;border:0;color:var(--muted);font-size:12px;letter-spacing:1px}.nav button:hover{color:var(--gold2)}
+.page{display:none}.page.active{display:block}.hero{min-height:590px;padding:90px clamp(22px,7vw,110px);display:grid;grid-template-columns:1.05fr .95fr;align-items:center;gap:45px;background:radial-gradient(ellipse at 78% 55%,#743c2a66,transparent 43%),linear-gradient(110deg,#18090a,#2a100f 55%,#3b1b16)}
+.eyebrow{color:var(--gold);font-size:10px;letter-spacing:4px;text-transform:uppercase}.hero h1{font:400 clamp(48px,6.2vw,86px)/.98 "Cormorant Garamond",Georgia,serif;margin:22px 0;color:var(--cream);max-width:690px}.hero h1 em,.section-title em{color:var(--gold2);font-weight:400}.hero p{font:400 19px/1.6 "Cormorant Garamond",Georgia,serif;color:#d6c2b2;max-width:510px;margin:22px 0 30px}
+.actions{display:flex;gap:12px;flex-wrap:wrap}.btn{border:1px solid var(--gold);border-radius:999px;padding:13px 25px;background:linear-gradient(135deg,#e6c46c,#c99b38);color:#28130d;font-weight:700;font-size:12px;letter-spacing:.3px;box-shadow:0 5px 22px #d4af6230}.btn.ghost{background:transparent;color:var(--cream);box-shadow:none;border-color:#8e755d}.btn:hover{transform:translateY(-2px);filter:brightness(1.06)}
+.hero-art{height:390px;position:relative;display:flex;align-items:center;justify-content:center;perspective:1000px}.invite-card{position:absolute;width:min(220px,42%);height:340px;border-radius:20px;border:1px solid #d4af6280;box-shadow:0 24px 50px #0008;display:flex;align-items:center;justify-content:center;text-align:center;padding:18px;font:italic 25px "Cormorant Garamond",serif}.invite-card small{display:block;font:9px Montserrat;letter-spacing:2px;color:var(--gold)}.invite-card.back{transform:translateX(-145px) rotate(-12deg);background:linear-gradient(145deg,#6a2436,#230d17)}.invite-card.mid{transform:translateX(-5px) rotate(-2deg);background:linear-gradient(145deg,#f2e4ce,#d5b78a);color:#4b1023}.invite-card.front{transform:translateX(135px) rotate(10deg);background:linear-gradient(145deg,#7a3a4a,#3b0718);color:#f6e8d7}.invite-card.front:after,.invite-card.mid:after{content:"";position:absolute;inset:12px;border:1px solid #d4af6290;border-radius:13px}
+.section{padding:76px clamp(20px,5vw,76px);max-width:1500px;margin:auto}.section-head{margin-bottom:32px}.section-title{font:400 clamp(42px,5vw,65px)/1 "Cormorant Garamond",Georgia,serif;margin:12px 0;color:var(--cream)}.section-copy{color:var(--muted);font-size:13px}
+.category-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}.category-card,.template-card{background:linear-gradient(145deg,#4b1023,#2b1018);border:1px solid var(--line);border-radius:20px;overflow:hidden;transition:.35s;cursor:pointer}.category-card:hover,.template-card:hover{transform:translateY(-6px);border-color:var(--gold);box-shadow:0 18px 38px #10050a66}
+.category-art{height:220px;display:grid;place-items:center;position:relative;overflow:hidden;background:radial-gradient(circle at 50% 40%,#a76d4b66,transparent 50%),linear-gradient(135deg,#5c1b32,#250d16)}.category-art:before{content:"";position:absolute;width:180px;height:230px;border:1px solid #e4c16d99;border-radius:90px 90px 12px 12px;transform:rotate(-8deg);box-shadow:0 0 0 9px #d4af6210,0 20px 50px #0006}.category-art:after{content:"";position:absolute;width:150px;height:195px;border:1px solid #f3dca488;border-radius:80px 80px 8px 8px;transform:rotate(8deg)}.category-symbol{position:relative;z-index:2;font:48px "Cormorant Garamond",serif;color:var(--gold2);text-shadow:0 4px 20px #0008}.category-info{padding:18px 20px 20px}.category-info h3,.template-info h3{font:500 27px/1.1 "Cormorant Garamond",Georgia,serif;margin:0 0 7px}.category-info p{color:var(--muted);font-size:11px;margin:0 0 12px}.text-link{color:var(--gold2);font-size:12px;font-weight:600}
+.template-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}.template-art{height:250px;display:grid;place-items:center;padding:20px;background:linear-gradient(135deg,#8b5a30,#422016)}.template-art.blue{background:linear-gradient(135deg,#b4c9d5,#617b8d)}.template-art.pink{background:linear-gradient(135deg,#e6a9b8,#77374e)}.template-art.plum{background:linear-gradient(135deg,#71304e,#310f27)}.mini-invite{height:205px;width:125px;border-radius:8px;background:#f8efdf;color:#5b2b35;box-shadow:0 15px 30px #0006;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px;border:4px double #c5a46a;font:italic 20px "Cormorant Garamond",serif}.mini-invite small{font:7px Montserrat;letter-spacing:1.5px;margin-bottom:12px}.mini-invite b{font:italic 24px "Cormorant Garamond",serif}.template-info{padding:16px 18px 19px}.template-info h3{font-size:25px}.template-info button{border:0;background:none;padding:0;color:var(--gold2);font-size:12px;font-weight:600}
+.breadcrumb{display:flex;gap:10px;align-items:center;color:var(--muted);font-size:11px;margin-bottom:24px}.breadcrumb button{border:0;background:none;color:var(--gold2);padding:0}
+.editor-wrap{max-width:1500px;margin:auto;padding:28px;display:grid;grid-template-columns:380px 1fr;gap:22px}.panel,.preview-shell{background:#2b1019;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 12px 35px #13060b55}.panel h2{font:500 27px "Cormorant Garamond",serif;margin:0}.sub,.note{font-size:11px;color:var(--muted)}label{display:block;font-size:10px;font-weight:700;color:#d8bd92;margin:12px 0 5px;letter-spacing:.5px}input,textarea,select{width:100%;padding:10px 11px;border:1px solid #785365;border-radius:8px;background:#1e0b12;color:var(--cream);outline:none}input:focus,textarea:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px #d4af621a}textarea{min-height:65px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}.clientrow,.editor-actions{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}.clientrow select{flex:1}.small-btn{border:1px solid var(--gold);border-radius:8px;padding:9px 12px;background:var(--gold);color:#27110d;font-size:11px;font-weight:700}.small-btn.secondary{background:transparent;color:var(--cream)}.small-btn.danger{border-color:#9b5b5b;color:#f1c6c0;background:transparent}
+.preview-shell{min-height:760px}.preview-top{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:14px}.invite{min-height:700px;position:relative;overflow:hidden;border-radius:12px;background:#f8efe4;color:#55303a;display:flex;align-items:center;justify-content:center;text-align:center;padding:40px 20px;border:10px double #b68c50}.invite:before,.invite:after{content:"";position:absolute;width:240px;height:240px;border:1px solid #c5a46a;border-radius:50%;opacity:.6}.invite:before{top:-170px;left:-130px}.invite:after{bottom:-170px;right:-130px}.inner{max-width:560px;position:relative;z-index:1}.invite .eyebrow{color:#9b7040}.names{font:clamp(42px,6vw,72px)/1.02 "Cormorant Garamond",serif;color:#5b263b;margin:22px 0}.amp{color:#b58a48}.rule{width:80px;height:1px;background:#b58a48;margin:22px auto}.invite p{color:#765d5e}.date{font:24px "Playfair Display",serif;color:#784454;margin:16px 0}.details{margin-top:26px;padding:16px;border:1px solid #d4c09e;font-size:12px;line-height:1.9}.photo{width:120px;height:120px;object-fit:cover;border-radius:50%;display:none;margin:16px auto;border:4px solid white}.tem-scratch{background:linear-gradient(145deg,#f7e6c4,#fff9ec 48%,#ead5ad);border-color:#b58a48}.tem-floral{background:linear-gradient(145deg,#fff0f4,#fffafd 55%,#f4dce5);border-color:#d6a4b2}.tem-floral .names{color:#9c4e6d;font-style:italic}.tem-blue{background:linear-gradient(145deg,#e4eef3,#fffdf8);border-color:#8da9b7}.tem-blue .names{color:#46687b}.tem-plum{background:linear-gradient(145deg,#f6e7ef,#fff8fa);border-color:#87415e}.tem-plum .names{color:#71304e}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#e9c879;color:#2b1019;padding:10px 16px;border-radius:30px;opacity:0;transition:.2s;z-index:40;pointer-events:none}
+footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var(--muted);font:italic 19px "Cormorant Garamond",serif}
+@media(max-width:950px){.hero{grid-template-columns:1fr;padding-top:65px}.hero-art{height:310px}.category-grid,.template-grid{grid-template-columns:repeat(2,1fr)}.editor-wrap{grid-template-columns:1fr;padding:14px}.preview-shell{order:1}.panel{order:2}}
+@media(max-width:600px){.topbar{height:65px}.brand{font-size:22px}.nav{gap:10px}.nav button{font-size:10px}.hero{padding:55px 22px 30px;min-height:auto}.hero-art{height:260px}.invite-card{height:230px;width:34%;font-size:17px}.invite-card.back{transform:translateX(-85px) rotate(-12deg)}.invite-card.mid{transform:translateX(0) rotate(-2deg)}.invite-card.front{transform:translateX(85px) rotate(10deg)}.category-grid,.template-grid{grid-template-columns:1fr}.category-art{height:190px}.section{padding:55px 18px}.editor-wrap{padding:10px}.invite{min-height:620px}.preview-shell{padding:10px}}
+
+.payment-box{margin:16px 0 12px;padding:16px;border:1px solid var(--gold);border-radius:12px;background:linear-gradient(135deg,#3b1724,#241018)}
+.payment-kicker{font-size:9px;letter-spacing:2px;color:var(--gold);font-weight:700}
+.payment-price{font:500 34px/1.2 "Cormorant Garamond",serif;color:var(--cream);margin-top:4px}
+.payment-price span{font:10px Montserrat;color:var(--muted);letter-spacing:1px}
+.payment-box p{font-size:10px;color:var(--muted);margin:6px 0 10px}
+.payment-safe{font-size:9px;color:#e9c879;letter-spacing:.2px}
+#downloadBtn{background:linear-gradient(135deg,#e6c46c,#c99b38);color:#28130d}
+#downloadBtn:disabled{opacity:.6;cursor:wait}
+
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#" onclick="goHome();return false">EPIC <span>INVITES</span></a>
+  <nav class="nav"><button onclick="goHome()">HOME</button><button onclick="showCategories()">COLLECTIONS</button><button onclick="openEditor()">CREATE INVITATION</button></nav>
+</header>
+
+<section id="homePage" class="page active">
+  <div class="hero">
+    <div>
+      <div class="eyebrow">DIGITAL INVITATIONS · MADE PERSONAL</div>
+      <h1>Invitations that <em>unfold</em> as you scroll.</h1>
+      <p>A beautiful invitation for every celebration — thoughtfully designed, easy to personalise and shared as one special link.</p>
+      <div class="actions"><button class="btn" onclick="showCategories()">Explore collections</button><button class="btn ghost" onclick="openEditor()">Create your invitation</button></div>
+    </div>
+    <div class="hero-art" aria-label="Layered invitation cards">
+      <div class="invite-card back"><div><small>THE CELEBRATION</small> A beautiful<br>beginning</div></div>
+      <div class="invite-card mid"><div><small>YOU ARE INVITED</small> With love<br>& joy</div></div>
+      <div class="invite-card front"><div><small>EPIC INVITES</small> Save the<br>date</div></div>
+    </div>
+  </div>
+  <section class="section" id="collections">
+    <div class="section-head"><div class="eyebrow">THE COLLECTION</div><h2 class="section-title">Find your <em>perfect</em> invitation</h2><div class="section-copy">Choose an occasion to explore its invitation collection.</div></div>
+    <div class="category-grid" id="categoryGrid"></div>
+  </section>
+</section>
+
+<section id="collectionPage" class="page">
+  <div class="section">
+    <div class="breadcrumb"><button onclick="goHome()">HOME</button><span> / </span><span>COLLECTION</span></div>
+    <div class="section-head"><div class="eyebrow" id="collectionEyebrow">THE COLLECTION</div><h2 class="section-title" id="collectionTitle">Wedding <em>collection</em></h2><div class="section-copy" id="collectionCopy"></div></div>
+    <div class="template-grid" id="templateGrid"></div>
+  </div>
+</section>
+
+<section id="editorPage" class="page">
+  <div class="editor-wrap">
+    <section class="panel">
+      <div class="breadcrumb"><button onclick="showCategories()">COLLECTIONS</button><span>/</span><span>EDITOR</span></div>
+      <h2>Create your invitation</h2><p class="sub">Personalise your invitation, preview every change and download it after secure payment.</p>
+      <div class="clientrow"><select id="projectSelect" aria-label="Select client"></select><button class="small-btn" id="newBtn">+ New</button></div>
+      <label>Project name</label><input id="projectLabel" placeholder="e.g. Rahul & Priya">
+      <label>Invitation template</label><select id="template"><option value="green">Royal Heritage</option><option value="scratch">Golden Celebration</option><option value="blue">Blue Serenity</option><option value="floral">Blossom</option><option value="plum">Forever</option></select>
+      <div class="grid2"><div><label>Person 1 / Name</label><input id="name1" placeholder="Name"></div><div><label>Person 2 / Name</label><input id="name2" placeholder="Name"></div></div>
+      <label>Small heading</label><input id="eyebrow" value="Together with our families">
+      <label>Invitation message</label><textarea id="message">request the pleasure of your company as we celebrate our special occasion</textarea>
+      <div class="grid2"><div><label>Date</label><input id="date" placeholder="Date"></div><div><label>Time</label><input id="time" placeholder="Time"></div></div>
+      <label>Venue name</label><input id="venue" placeholder="Venue name">
+      <label>Venue address</label><textarea id="address" placeholder="Full venue address"></textarea>
+      <label>Closing line</label><input id="closing" value="With love, our families">
+      <label>Photo (optional)</label><input id="photo" type="file" accept="image/*">
+      
+      <div class="payment-box" id="paymentBox">
+        <div class="payment-kicker">YOUR INVITATION</div>
+        <div class="payment-price">₹199 <span>one-time</span></div>
+        <p>Personalise your design, preview it and unlock your downloadable invitation after secure payment.</p>
+        <div class="payment-safe">🔒 Secure checkout · Download after verified payment</div>
+        <div class="note" style="margin-top:8px">Payment activation requires the server-side Razorpay setup.</div>
+      </div>
+
+      <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Download</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
+      <p class="note">Your draft is saved in this browser on this device. Final download unlocks only after payment is verified by the EPIC INVITES server.</p>
+    </section>
+    <section class="preview-shell">
+      <div class="preview-top"><strong>YOUR LIVE INVITATION PREVIEW</strong><span>Updates as you edit</span></div>
+      <div id="preview" class="invite tem-green"><div class="inner">
+        <div class="eyebrow" id="pEyebrow">Together with our families</div><img id="previewPhoto" class="photo" alt="Event">
+        <div class="names"><span id="pName1">Your Name</span><br><i class="amp">&</i><br><span id="pName2">Guest Name</span></div>
+        <div class="rule"></div><p id="pMessage">request the pleasure of your company</p>
+        <div class="date" id="pDate">Date</div><div id="pTime">Time</div>
+        <div class="details"><strong id="pVenue">Venue name</strong><br><span id="pAddress">Full venue address</span></div>
+        <div class="rule"></div><p id="pClosing">With love</p>
+      </div></div>
+    </section>
+  </div>
+</section>
+<footer>EPIC INVITES · Make every celebration unforgettable</footer>
+<div id="toast"></div>
+<script>
+const categories=[
+ {id:'wedding',name:'Wedding',symbol:'W',desc:'A beautiful beginning, told in your own style.',templates:['Royal Heritage','Make a Wish','Blossom','Forever','Heritage Scroll']},
+ {id:'birthday',name:'Birthdays',symbol:'B',desc:'Make their special day feel truly unforgettable.',templates:['Golden Celebration','Pastel Wishes','Blossom Party']},
+ {id:'saree',name:'Saree Ceremony',symbol:'S',desc:'Celebrate a cherished tradition with elegance.',templates:['Royal Tradition','Blossom','Classic Gold']},
+ {id:'engagement',name:'Engagement',symbol:'E',desc:'The first chapter of a lifetime together.',templates:['Forever','Golden Promise','Blossom']},
+ {id:'naming',name:'Naming Ceremony',symbol:'N',desc:'A little name, a lifetime of love.',templates:['Little Heirloom','Blue Serenity','Blossom']},
+ {id:'housewarming',name:'Housewarming',symbol:'H',desc:'A warm welcome to a beautiful new beginning.',templates:['New Beginnings','Classic Gold','Royal Heritage']}
+];
+const categoryGrid=document.getElementById('categoryGrid');
+function artClass(i){return ['','blue','pink','plum'][i%4]}
+function drawCategories(){categoryGrid.innerHTML=categories.map(c=>`<article class="category-card" onclick="showCollection('${c.id}')"><div class="category-art"><div class="category-symbol">${c.symbol}</div></div><div class="category-info"><h3>${c.name}</h3><p>${c.desc}</p><span class="text-link">Explore collection&nbsp; →</span></div></article>`).join('')}
+function page(id){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(id).classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
+function goHome(){page('homePage')}
+function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:'smooth'}),80)}
+let selectedCategory='wedding';
+function showCollection(id){selectedCategory=id;const c=categories.find(x=>x.id===id);document.getElementById('collectionEyebrow').textContent=c.name.toUpperCase()+' · THE COLLECTION';document.getElementById('collectionTitle').innerHTML=`${c.name} <em>collection</em>`;document.getElementById('collectionCopy').textContent=c.desc;document.getElementById('templateGrid').innerHTML=c.templates.map((t,i)=>`<article class="template-card"><div class="template-art ${artClass(i)}"><div class="mini-invite"><small>YOU ARE INVITED</small><b>${t}</b><span style="font:9px Montserrat;margin-top:12px">A SPECIAL DAY</span></div></div><div class="template-info"><h3>${t}</h3><button onclick="chooseTemplate('${t}',${i})">View live demo&nbsp; →</button></div></article>`).join('');page('collectionPage')}
+function chooseTemplate(name,i){const map=['green','blue','floral','plum'];$('template').value=map[i%map.length];$('projectLabel').value=name+' · New project';$('eyebrow').value=selectedCategory==='wedding'?'Together with our families':'You are warmly invited';$('message').value='request the pleasure of your company as we celebrate this special occasion';render();page('editorPage')}
+function openEditor(){page('editorPage');render()}
+const $=id=>document.getElementById(id);
+const fields=['projectLabel','template','name1','name2','eyebrow','message','date','time','venue','address','closing'];
+let projects={},current='',photoData='';
+function defaults(){return {projectLabel:'New Project',template:'green',name1:'Your Name',name2:'Guest Name',eyebrow:'Together with our families',message:'request the pleasure of your company as we celebrate our special occasion',date:'Date',time:'Time',venue:'Venue name',address:'Full venue address',closing:'With love, our families',photoData:''}}
+function readForm(){let o={};fields.forEach(k=>o[k]=$(k).value);o.photoData=photoData;return o}
+function writeForm(o){fields.forEach(k=>$(k).value=o[k]??'');photoData=o.photoData||'';render()}
+function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;setTimeout(()=>$('toast').style.opacity=0,1800)}
+function render(){let d=readForm();$('preview').className='invite tem-'+d.template;$('pName1').textContent=d.name1||'Your Name';$('pName2').textContent=d.name2||'Guest Name';$('pEyebrow').textContent=d.eyebrow;$('pMessage').textContent=d.message;$('pDate').textContent=d.date;$('pTime').textContent=d.time;$('pVenue').textContent=d.venue;$('pAddress').textContent=d.address;$('pClosing').textContent=d.closing;$('previewPhoto').style.display=photoData?'block':'none';if(photoData)$('previewPhoto').src=photoData}
+function persist(){localStorage.setItem('weddingStudioProjects',JSON.stringify(projects));refreshList()}
+function refreshList(){let s=$('projectSelect');s.innerHTML='';Object.keys(projects).forEach(id=>{let op=document.createElement('option');op.value=id;op.textContent=projects[id].projectLabel||'Untitled';s.append(op)});if(current)s.value=current}
+function save(){if(!current)current='p'+Date.now();projects[current]=readForm();persist();toast('Draft saved on this device')}
+function load(id){current=id;writeForm(projects[id]||defaults());refreshList()}
+function newProject(){current='p'+Date.now();writeForm(defaults());$('projectLabel').value='New Project';refreshList();$('projectSelect').value=current}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function exportHTML(d){const theme=d.template||'green';const photo=d.photoData?`<img src="${d.photoData}" style="width:120px;height:120px;object-fit:cover;border-radius:50%;margin:15px auto;display:block">`:'';return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(d.name1)} — Invitation</title><style>*{box-sizing:border-box}body{margin:0;background:#3b0718;font-family:Georgia,serif;color:#5b263b}.card{min-height:100vh;display:grid;place-items:center;padding:25px}.inner{width:min(600px,100%);text-align:center;padding:45px 25px;background:#f8efe4;border:10px double #b68c50}.eyebrow{letter-spacing:4px;text-transform:uppercase;font:10px Arial;color:#9b7040}.names{font-size:clamp(42px,8vw,72px);line-height:1.05;margin:25px 0}.amp{color:#b58a48}.rule{height:1px;width:80px;background:#b58a48;margin:22px auto}.date{font-size:23px;color:#784454;margin:18px}.details{border:1px solid #d4c09e;padding:16px;margin-top:25px;font:13px/1.8 Arial}.message{font:16px/1.6 Arial;color:#765d5e}</style><main class="card"><div class="inner"><div class="eyebrow">${esc(d.eyebrow)}</div>${photo}<div class="names">${esc(d.name1)}<br><i class="amp">&</i><br>${esc(d.name2)}</div><div class="rule"></div><p class="message">${esc(d.message)}</p><div class="date">${esc(d.date)}</div><div>${esc(d.time)}</div><div class="details"><b>${esc(d.venue)}</b><br>${esc(d.address).replace(/\\n/g,'<br>')}</div><div class="rule"></div><p>${esc(d.closing)}</p></div></main></html>`}
+fields.forEach(k=>$(k).addEventListener('input',render));
+$('photo').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{photoData=r.result;render()};r.readAsDataURL(f)});
+$('saveBtn').onclick=save;$('previewBtn').onclick=()=>{render();toast('Preview refreshed')};$('newBtn').onclick=newProject;$('projectSelect').onchange=e=>{if(e.target.value)load(e.target.value)};
+$('deleteBtn').onclick=()=>{if(!current||!projects[current])return toast('No saved project selected');delete projects[current];current='';persist();newProject();toast('Draft deleted')};
+
+async function payAndDownload(){
+  const btn=$('downloadBtn'), draft=readForm();
+  if(!draft.name1.trim() || !draft.name2.trim() || !draft.date.trim() || !draft.venue.trim()){
+    toast('Please add both names, date and venue first');return;
+  }
+  btn.disabled=true;btn.textContent='Connecting to secure checkout…';
+  try{
+    // Server creates the Razorpay order. Never place secret keys in this HTML file.
+    const orderRes=await fetch('/api/create-order',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({product:'invitation-download',amount:19900,currency:'INR',projectLabel:draft.projectLabel||'Invitation'})
+    });
+    if(!orderRes.ok) throw new Error('Secure payment is not configured yet. Please try again later.');
+    const order=await orderRes.json();
+    if(!order.key_id || !order.order_id || !order.amount) throw new Error('Payment server returned incomplete order details.');
+    if(!window.Razorpay){
+      await new Promise((resolve,reject)=>{
+        const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';
+        s.onload=resolve;s.onerror=()=>reject(new Error('Could not load secure checkout.'));document.head.appendChild(s);
+      });
+    }
+    const checkout=new Razorpay({
+      key:order.key_id,order_id:order.order_id,amount:order.amount,currency:order.currency||'INR',
+      name:'EPIC INVITES',description:'Invitation design download',
+      handler:async function(response){
+        try{
+          const verifyRes=await fetch('/api/verify-payment',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({
+              razorpay_order_id:response.razorpay_order_id,
+              razorpay_payment_id:response.razorpay_payment_id,
+              razorpay_signature:response.razorpay_signature
+            })
+          });
+          const verification=await verifyRes.json();
+          if(!verifyRes.ok || verification.verified!==true) throw new Error('Payment could not be verified. Download remains locked.');
+          const currentDraft=readForm(), blob=new Blob([exportHTML(currentDraft)],{type:'text/html'});
+          const url=URL.createObjectURL(blob),a=document.createElement('a');
+          a.href=url;a.download=(currentDraft.projectLabel||'epic-invites').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.html';
+          document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+          toast('Payment verified — invitation downloaded!');
+        }catch(err){alert(err.message||'Payment verification failed. Please contact support with your payment ID.')}
+      },
+      modal:{ondismiss:function(){toast('Checkout closed. Your draft is still saved.')}},
+      theme:{color:'#d4af62'}
+    });
+    checkout.open();
+  }catch(err){alert(err.message||'Secure checkout is not available yet.')}
+  finally{btn.disabled=false;btn.textContent='Pay & Download'}
+}
+$('downloadBtn').onclick=payAndDownload;
+
+try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}catch(e){projects={}}
+if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}
+drawCategories();
+</script>
+</body>
+</html>
