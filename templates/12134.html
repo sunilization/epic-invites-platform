@@ -141,6 +141,7 @@ h2{font-family:var(--pf);font-weight:500;font-size:30px;margin-bottom:6px}
 <div class="rose r1"><img id="ro1" alt=""></div>
 <div class="rose r2"><img id="ro2" alt=""></div>
 <button class="mus" id="mus" aria-label="Play or pause music">&#9835;</button>
+<audio id="weddingSong" src="/Mangal-Rang-Ramayana-320-Kbps.mp3" preload="auto" loop playsinline></audio>
 <div id="toast"></div>
 
 <main>
@@ -263,18 +264,20 @@ function burst(n,conf){for(var i=0;i<n;i++){var p=document.createElement('div');
  var w=conf?6+Math.random()*5:10+Math.random()*8;p.style.cssText+='left:'+Math.random()*100+'vw;width:'+w+'px;height:'+(conf?w*1.6:w*1.3)+'px;background:'+(conf?['#c9a24b','#6e1f2f','#f3d9d6','#e8d29a'][i%4]:'radial-gradient(#f9c6cd,#d96a85)')+';border-radius:'+(conf?'1px':'60% 0 60% 0')+';--x:'+(Math.random()*120-60)+'px;--r:'+(Math.random()*720)+'deg;animation-duration:'+(2.6+Math.random()*2.4)+'s;animation-delay:'+Math.random()*.9+'s';
  document.body.appendChild(p);(function(q){setTimeout(function(){q.remove()},6500)})(p)}}
 
-/* music: soft generated instrumental */
-var ac,mg,playing=false,timer;
-function startMusic(){try{
- var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ac=new AC();mg=ac.createGain();mg.gain.value=0;mg.connect(ac.destination);
- mg.gain.linearRampToValueAtTime(.2,ac.currentTime+3);
- var sc=[261.6,293.7,329.6,392,440,523.3,587.3,659.3],mel=[0,2,4,2,3,1,2,0,4,5,4,2,3,2,1,0],k=0;
- function note(f,d,v,t){var o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.05);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(mg);o.start(t);o.stop(t+d+.1)}
- function step(){var t=ac.currentTime+.05;note(sc[mel[k%16]],2.2,.35,t);if(k%4==0){note(130.8,4,.3,t);note(196,4,.2,t)}k++}
- step();timer=setInterval(step,700);playing=true;$('#mus').textContent='\u275A\u275A';
-}catch(e){}}
-$('#mus').onclick=function(){if(!ac)return startMusic();if(playing){ac.suspend();playing=false;this.textContent='\u266B'}else{ac.resume();playing=true;this.textContent='\u275A\u275A'}};
-
+/* music: supplied EPIC INVITES wedding soundtrack */
+var weddingSong=document.getElementById('weddingSong'),playing=false;
+function startMusic(){
+ if(!weddingSong)return;
+ weddingSong.volume=.62;
+ var p=weddingSong.play();
+ if(p&&p.then){p.then(function(){playing=true;$('#mus').textContent='\u275A\u275A'}).catch(function(){playing=false;$('#mus').textContent='\u266B'})}
+ else{playing=true;$('#mus').textContent='\u275A\u275A'}
+}
+$('#mus').onclick=function(){
+ if(!weddingSong)return;
+ if(playing){weddingSong.pause();playing=false;this.textContent='\u266B'}
+ else{startMusic()}
+};
 /* open */
 function openInvite(){if(opened)return;opened=true;
  try{$('#book').classList.add('open');burst(24,false);startMusic()}catch(e){}
