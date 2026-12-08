@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EPIC INVITES — Scrolling Invitation Editor</title>
+<style>
+:root{--wine:#6e1f2f;--gold:#c9a24b;--cream:#fbf4ec;--ink:#29151b}
+*{box-sizing:border-box}body{margin:0;background:#f7f1ed;color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+header{background:linear-gradient(110deg,#531522,#7a293c);color:#fff;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.brand{font:700 22px Georgia,serif;letter-spacing:.08em}.brand span{color:#e8d29a}
+header small{opacity:.8}.layout{display:grid;grid-template-columns:minmax(320px,440px) 1fr;gap:18px;padding:18px;max-width:1600px;margin:auto}
+.panel,.preview{background:#fff;border:1px solid #eaded7;border-radius:14px;box-shadow:0 8px 28px #4b1d1710}
+.panel{padding:18px;max-height:calc(100vh - 100px);overflow:auto}.preview{overflow:hidden;height:calc(100vh - 136px);min-height:620px;display:flex;flex-direction:column;position:sticky;top:18px}
+h2{font:600 20px Georgia,serif;color:var(--wine);margin:0 0 12px}h3{font-size:14px;margin:18px 0 8px;color:var(--wine)}
+label{display:block;font-size:12px;font-weight:650;margin:10px 0 4px;color:#59444a}
+input,textarea,select{width:100%;padding:9px 10px;border:1px solid #d9c8c0;border-radius:8px;background:#fff;font:inherit;color:#25191c}
+textarea{min-height:58px;resize:vertical}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+button{border:0;border-radius:8px;padding:9px 12px;font-weight:650;cursor:pointer}
+.primary{background:var(--wine);color:white}.gold{background:#ead8a9;color:#4c3010}.soft{background:#f5e9e5;color:var(--wine)}.danger{background:#fbe7e5;color:#9b2525}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.sectionrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #eee}
+.sectionrow span{font-weight:600}.muted{color:#806f72;font-size:12px}.photo{border:1px solid #eee1dc;border-radius:10px;padding:10px;margin:10px 0}
+.photo img{width:100%;height:130px;object-fit:contain;background:#f7f1ed;border-radius:7px}.sliders{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sliders input{padding:0}
+.previewbar{padding:12px 16px;background:#fff9f4;border-bottom:1px solid #eee;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.previewstage{flex:1;min-height:0;overflow:auto;background:#f4e9e5;display:flex;justify-content:center;align-items:flex-start;padding:0}.previewstage iframe{display:block;flex:0 0 100%;width:100%;height:100%;min-height:620px;border:0;background:#fff;transition:width .2s ease}.previewstage.mobile iframe{flex:0 0 390px;width:390px;max-width:100%}.previewstage.tablet iframe{flex:0 0 768px;width:768px;max-width:100%}
+.note{background:#fff7e7;border-left:3px solid var(--gold);padding:9px 11px;border-radius:5px;font-size:12px;margin:10px 0}
+@media(max-width:900px){.layout{grid-template-columns:1fr}.panel{max-height:none}.preview{position:relative;top:auto;height:78vh;min-height:560px}.previewstage iframe{min-height:500px}header{padding:14px}}
+</style></head>
+<body>
+<header><div><div class="brand">EPIC <span>INVITES</span></div><small>Scrolling Invitation Editor · Prototype 01</small></div><small>Royal Maroon & Gold</small></header>
+<div class="layout">
+<aside class="panel">
+<h2>Customize invitation</h2>
+<div class="note">This is a first working prototype using your 12134.html design. Changes are previewed locally in this browser. Publishing and customer accounts will be connected in a later step.</div>
+<label>Groom name</label><input id="groom" value="Krishna">
+<label>Bride name</label><input id="bride" value="Leela">
+<div class="grid2"><div><label>Groom's parents</label><textarea id="gp"></textarea></div><div><label>Bride's parents</label><textarea id="bp"></textarea></div></div>
+<label>Families line</label><input id="cl">
+<div class="grid2"><div><label>Venue name</label><input id="vn"></div><div><label>Wedding date & time</label><input id="date" type="datetime-local"></div></div>
+<label>Venue address</label><textarea id="va"></textarea>
+<label>Google Maps URL</label><input id="maps">
+<label>Reception details</label><textarea id="rc"></textarea>
+<h3>Slides / sections</h3><div class="muted">Hide a section or remove it from the exported invitation. Use arrows to change its order.</div>
+<div id="sections"></div>
+<div class="actions"><button class="soft" id="restore">Restore all sections</button></div>
+<h3>Wedding festivities / Function cards</h3>
+<div class="muted">Add only the ceremonies this couple celebrates. Remove Sangeet, Haldi or any other function they do not need.</div>
+<div class="actions"><button class="primary" id="addFunction">+ Add Function</button></div>
+<div id="functions"></div>
+<h3>Story photos & image adjustment</h3>
+<div class="muted">Add, remove, duplicate, reorder story slides. Each slide can have its own title, text and photo. Drag a slide card to reorder it.</div>
+<div class="actions"><button class="primary" id="addSlide">+ Add New Slide</button><button class="soft" id="undoSlide" disabled>Undo Delete</button></div>
+<div id="photos"></div>
+<h3>Custom background song</h3>
+<label>Choose MP3 / audio file</label><input id="song" type="file" accept="audio/*">
+<audio id="songPreview" controls style="width:100%;margin-top:8px;display:none"></audio>
+<label>Music volume</label><input id="volume" type="range" min="0" max="1" step=".05" value=".35">
+<div class="note">Browsers may block autoplay. Guests may need to tap the invitation cover or music button before sound starts.</div>
+<div class="actions">
+<button class="primary" id="refresh">Update live preview</button>
+<button class="gold" id="customerPreview">Customer Preview</button>
+<button class="gold" id="download">Export / Publish HTML</button>
+<button class="soft" id="save">Download Draft Backup</button>
+<button class="soft" id="loadDraft">Load Draft Backup</button><input id="draftFile" type="file" accept=".json,application/json" hidden>
+</div>
+<p class="muted" id="status" aria-live="polite"></p>
+</aside>
+<main class="preview">
+<div class="previewbar"><strong>Live preview</strong><span class="muted">Tap the invitation cover inside preview to open it</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="soft" id="fitView">Fit</button><button class="soft" id="tabletView">Tablet</button><button class="soft" id="mobileView">Mobile</button><button class="soft" id="reload">Refresh</button></div></div>
+<div class="previewstage" id="previewstage"><iframe id="frame" title="Invitation live preview"></iframe></div>
+</main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let template='', songData='';
+let storySlides=[
+ {title:'How it began',subtitle:'The first hello',photo:'',tune:{zoom:1,x:50,y:50}},
+ {title:'Little moments',subtitle:'Chai, laughs & long drives',photo:'',tune:{zoom:1,x:50,y:50}},
+ {title:'The question',subtitle:'She said yes',photo:'',tune:{zoom:1,x:50,y:50}},
+ {title:'Forever starts',subtitle:'Hand in hand',photo:'',tune:{zoom:1,x:50,y:50}}
+];
+let deletedSlide=null;
+let functionCards=[];
+const sectionNames=[['hero','Couple names / Hero'],['std','Save the Date'],['fest','Wedding festivities'],['story','Our story / Photos'],['recs','Reception'],['loc','Location / Map'],['end','Closing section']];
+let sections=sectionNames.map(x=>({id:x[0],name:x[1],on:true}));
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function renderSections(){
+ $('sections').innerHTML=sections.map((s,i)=>`<div class="sectionrow"><span>${esc(s.name)}</span><div><button class="soft" data-up="${i}" ${i===0?'disabled':''}>↑</button> <button class="soft" data-down="${i}" ${i===sections.length-1?'disabled':''}>↓</button> <button class="${s.on?'gold':'soft'}" data-toggle="${i}">${s.on?'Shown':'Hidden'}</button> <button class="danger" data-del="${i}">Delete</button></div></div>`).join('');
+ $('sections').querySelectorAll('button').forEach(b=>b.onclick=()=>{let i=+Object.keys(b.dataset)[0]!==undefined?+(b.dataset.up??b.dataset.down??b.dataset.toggle??b.dataset.del):0;
+ if(b.dataset.up!==undefined&&i>0)[sections[i-1],sections[i]]=[sections[i],sections[i-1]];
+ if(b.dataset.down!==undefined&&i<sections.length-1)[sections[i+1],sections[i]]=[sections[i],sections[i+1]];
+ if(b.dataset.toggle!==undefined)sections[i].on=!sections[i].on;
+ if(b.dataset.del!==undefined)sections.splice(i,1);
+ renderSections();updatePreview(true);});
+}
+function renderFunctions(){
+ $('functions').innerHTML=functionCards.map((fn,i)=>`<div class="photo">
+ <div class="sectionrow"><strong>Function ${i+1}</strong><div>
+ <button class="soft" data-fup="${i}" ${i===0?'disabled':''}>↑</button>
+ <button class="soft" data-fdown="${i}" ${i===functionCards.length-1?'disabled':''}>↓</button>
+ <button class="soft" data-fdup="${i}">Duplicate</button>
+ <button class="danger" data-fdel="${i}">Delete</button></div></div>
+ <label>Function name</label><input data-fkey="n" data-fi="${i}" value="${esc(fn.n||'')}">
+ <div class="sliders"><div><label>Date</label><input data-fkey="d" data-fi="${i}" value="${esc(fn.d||'')}"></div>
+ <div><label>Time</label><input data-fkey="t" data-fi="${i}" value="${esc(fn.t||'')}"></div></div>
+ <label>Venue / place</label><input data-fkey="p" data-fi="${i}" value="${esc(fn.p||'')}">
+ <label>Dress code</label><input data-fkey="dc" data-fi="${i}" value="${esc(fn.dc||'')}">
+ <label>Card accent colour</label><input type="color" data-fkey="c" data-fi="${i}" value="${/^#[0-9a-f]{6}$/i.test(fn.c||'')?fn.c:'#c9a24b'}">
+ </div>`).join('');
+ $('functions').querySelectorAll('[data-fkey]').forEach(el=>el.oninput=()=>{
+  functionCards[+el.dataset.fi][el.dataset.fkey]=el.value;updatePreview();
+ });
+ $('functions').querySelectorAll('[data-fup],[data-fdown],[data-fdup],[data-fdel]').forEach(b=>b.onclick=()=>{
+  let i=+(b.dataset.fup??b.dataset.fdown??b.dataset.fdup??b.dataset.fdel);
+  if(b.dataset.fup!==undefined&&i>0)[functionCards[i-1],functionCards[i]]=[functionCards[i],functionCards[i-1]];
+  if(b.dataset.fdown!==undefined&&i<functionCards.length-1)[functionCards[i+1],functionCards[i]]=[functionCards[i],functionCards[i+1]];
+  if(b.dataset.fdup!==undefined)functionCards.splice(i+1,0,{...functionCards[i]});
+  if(b.dataset.fdel!==undefined)functionCards.splice(i,1);
+  renderFunctions();updatePreview(true);
+ });
+}
+function renderPhotos(){
+ $('photos').innerHTML=storySlides.map((sl,i)=>`<div class="photo" draggable="true" data-slide-card="${i}">
+ <div class="sectionrow"><strong>Slide ${i+1}</strong><div>
+ <button class="soft" data-slide-up="${i}" ${i===0?'disabled':''}>↑</button>
+ <button class="soft" data-slide-down="${i}" ${i===storySlides.length-1?'disabled':''}>↓</button>
+ <button class="soft" data-slide-duplicate="${i}">Duplicate</button>
+ <button class="danger" data-slide-delete="${i}">Delete</button></div></div>
+ <label>Slide title</label><input data-title="${i}" value="${esc(sl.title)}" placeholder="Slide title">
+ <label>Slide text</label><textarea data-subtitle="${i}" placeholder="Short description">${esc(sl.subtitle)}</textarea>
+ ${sl.photo?`<img src="${sl.photo}" alt="Slide ${i+1} photo">`:'<div class="muted" style="padding:12px">No image selected</div>'}
+ <label>Upload / replace image</label><input type="file" accept="image/*" data-photo="${i}">
+ <div class="sliders">
+  <div><label>Zoom <span id="zv${i}">${sl.tune.zoom.toFixed(1)}×</span></label><input type="range" min="1" max="3" step=".05" value="${sl.tune.zoom}" data-zoom="${i}"></div>
+  <div><label>Horizontal position</label><input type="range" min="0" max="100" value="${sl.tune.x}" data-x="${i}"></div>
+  <div><label>Vertical position</label><input type="range" min="0" max="100" value="${sl.tune.y}" data-y="${i}"></div>
+ </div>
+ <button class="soft" data-clear="${i}">Remove image</button>
+ </div>`).join('');
+ $('photos').querySelectorAll('[data-title],[data-subtitle]').forEach(inp=>inp.oninput=()=>{
+  let i=+(inp.dataset.title??inp.dataset.subtitle);
+  if(inp.dataset.title)storySlides[i].title=inp.value;else storySlides[i].subtitle=inp.value;
+  updatePreview();
+ });
+ $('photos').querySelectorAll('[data-photo]').forEach(inp=>inp.onchange=async()=>{
+  let file=inp.files[0];if(!file)return;
+  if(file.size>8*1024*1024){alert('Please choose an image under 8 MB.');return;}
+  storySlides[+inp.dataset.photo].photo=await fileData(file);renderPhotos();updatePreview();
+ });
+ $('photos').querySelectorAll('[data-zoom],[data-x],[data-y]').forEach(inp=>inp.oninput=()=>{
+  let i=+(inp.dataset.zoom??inp.dataset.x??inp.dataset.y),t=storySlides[i].tune;
+  if(inp.dataset.zoom)t.zoom=+inp.value;if(inp.dataset.x)t.x=+inp.value;if(inp.dataset.y)t.y=+inp.value;
+  let lab=$('zv'+i);if(lab)lab.textContent=t.zoom.toFixed(1)+'×';updatePreview();
+ });
+ $('photos').querySelectorAll('[data-clear]').forEach(b=>b.onclick=()=>{storySlides[+b.dataset.clear].photo='';renderPhotos();updatePreview();});
+ $('photos').querySelectorAll('[data-slide-up],[data-slide-down],[data-slide-duplicate],[data-slide-delete]').forEach(b=>b.onclick=()=>{
+  let i=+(b.dataset.slideUp??b.dataset.slideDown??b.dataset.slideDuplicate??b.dataset.slideDelete);
+  if(b.dataset.slideUp!==undefined&&i>0)[storySlides[i-1],storySlides[i]]=[storySlides[i],storySlides[i-1]];
+  if(b.dataset.slideDown!==undefined&&i<storySlides.length-1)[storySlides[i+1],storySlides[i]]=[storySlides[i],storySlides[i+1]];
+  if(b.dataset.slideDuplicate!==undefined){storySlides.splice(i+1,0,JSON.parse(JSON.stringify(storySlides[i])));}
+  if(b.dataset.slideDelete!==undefined){deletedSlide={slide:storySlides.splice(i,1)[0],index:i};$('undoSlide').disabled=false;}
+  renderPhotos();updatePreview(true);
+ });
+ $('photos').querySelectorAll('[data-slide-card]').forEach(card=>{
+  card.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain',card.dataset.slideCard);e.dataTransfer.effectAllowed='move';});
+  card.addEventListener('dragover',e=>{e.preventDefault();card.style.outline='2px dashed #c9a24b';});
+  card.addEventListener('dragleave',()=>card.style.outline='');
+  card.addEventListener('drop',e=>{e.preventDefault();card.style.outline='';let from=+e.dataTransfer.getData('text/plain'),to=+card.dataset.slideCard;if(from===to||!storySlides[from])return;let [m]=storySlides.splice(from,1);storySlides.splice(to,0,m);renderPhotos();updatePreview(true);});
+ });
+}
+function fileData(f){return new Promise((res,rej)=>{let r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
+function getConfig(){
+ return {gp:$('gp').value,bp:$('bp').value,cl:$('cl').value,vn:$('vn').value,va:$('va').value,rc:$('rc').value,groom:$('groom').value,bride:$('bride').value,date:$('date').value?new Date($('date').value).toISOString(): '2027-02-21T07:42:00+05:30',endTime:'2027-02-21T10:12:00+05:30',venue:$('vn').value+', '+$('va').value,maps:$('maps').value,photos:storySlides.map(x=>x.photo),story:storySlides.map(x=>[x.title,x.subtitle]),funcs:functionCards};
+}
+function buildHTML(){
+ let html=template, cfg=getConfig();
+ html=html.replace(/\/\*CFG\*\/var C=.*?;\/\*END\*\//s,'/*CFG*/var C='+JSON.stringify(cfg)+';/*END*/');
+ // When the customer uploads a song, disable the template's built-in generated instrumental.
+ if(songData){
+  html=html.replace('/* music: soft generated instrumental */','window.__epicCustomSongMode=true; /* music: soft generated instrumental */');
+  html=html.replace('function startMusic(){try{','function startMusic(){if(window.__epicCustomSongMode)return;try{');
+ }
+ // Disable the template's delayed typewriter append; the editor owns live name updates.
+ html=html.replace("typeName($('#gn'),C.groom);setTimeout(function(){typeName($('#bn'),C.bride)},C.groom.length*140+500);", "document.getElementById('gn').textContent=C.groom;document.getElementById('bn').textContent=C.bride;");
+ let style='<style id="epic-editor-overrides">'+sections.map(s=>s.on?'':`#${s.id}{display:none!important}`).join('')+
+ sections.filter(s=>s.on).map((s,i)=>`#${s.id}{order:${i}}`).join('')+
+ storySlides.map((sl,i)=>`.car#car2 .it:nth-child(${i+1}) .ph img{object-fit:cover;transform:scale(${sl.tune.zoom});object-position:${sl.tune.x}% ${sl.tune.y}%}`).join('')+'</style>';
+ html=html.replace('</head>',style+'</head>');
+ if(songData){
+ const audio=`<audio id="epicCustomSong" src="${songData}" preload="auto" loop></audio><script>(function(){var a=document.getElementById('epicCustomSong'),b=document.getElementById('mus');if(!a||!b)return;a.volume=${+$('volume').value};b.onclick=function(e){e.preventDefault();e.stopImmediatePropagation();if(a.paused){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){b.textContent='♫'})}else{a.pause();b.textContent='♫'}};document.getElementById('cover').addEventListener('click',function(){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){})},{once:true});})();<\/script>`;
+ html=html.replace('</body>',audio+'</body>');
+ }
+ const bridge = `<script>
+ window.addEventListener('message',function(ev){
+  var d=ev.data;if(!d||d.type!=='EPIC_INVITE_LIVE_UPDATE')return;
+  var c=d.config||{};
+  function safe(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\n/g,'<br>')}
+  var vals={gp:c.gp,bp:c.bp,rc:c.rc,vn:c.vn,va:c.va,cl:c.cl};
+  Object.keys(vals).forEach(function(k){document.querySelectorAll('[data-b="'+k+'"]').forEach(function(el){el.innerHTML=safe(vals[k])})});
+  document.title=(c.groom||'')+' & '+(c.bride||'')+' - Wedding Invitation';
+  var gn=document.getElementById('gn'),bn=document.getElementById('bn');
+  if(gn)gn.textContent=c.groom||'';if(bn)bn.textContent=c.bride||'';
+  if(c.photos){var cards=document.querySelectorAll('#car2 .it');c.photos.forEach(function(src,i){var ph=cards[i]&&cards[i].querySelector('.ph');if(!ph)return;var img=ph.querySelector('img');if(src){if(!img){img=document.createElement('img');img.alt='';ph.insertBefore(img,ph.firstChild)}img.src=src;img.style.objectFit='cover';var z=(d.slideTunes&&d.slideTunes[i])||{zoom:1,x:50,y:50};img.style.transform='scale('+z.zoom+')';img.style.objectPosition=z.x+'% '+z.y+'%'}else if(img)img.remove();var title=ph.querySelector('span'),sub=ph.querySelector('small');if(title)title.textContent=(c.story[i]||[])[0]||'';if(sub)sub.textContent=(c.story[i]||[])[1]||'';})}
+  var st=document.getElementById('epic-live-photo-style');if(!st){st=document.createElement('style');st.id='epic-live-photo-style';document.head.appendChild(st)}
+  st.textContent=(d.slideTunes||[]).map(function(p,i){return '#car2 .it:nth-child('+(i+1)+') .ph img{object-fit:cover;transform:scale('+p.zoom+');object-position:'+p.x+'% '+p.y+'%}'}).join('');
+  if(d.songData){var a=document.getElementById('epicCustomSong');if(!a){a=document.createElement('audio');a.id='epicCustomSong';a.loop=true;a.src=d.songData;document.body.appendChild(a)}a.volume=d.volume==null?.35:d.volume;var b=document.getElementById('mus');if(b&&!b.dataset.epicBound){b.dataset.epicBound='1';b.addEventListener('click',function(e){e.stopImmediatePropagation();if(a.paused)a.play().catch(function(){});else a.pause() },true)}}
+ });
+ <\/script>`;
+ html=html.replace('</body>',bridge+'</body>');
+ return html;
+}
+let previewInitialized=false,previewReady=false;
+$('frame').addEventListener('load',()=>{previewReady=true;if(previewInitialized)sendLiveUpdate();});
+function sendLiveUpdate(){const frame=$('frame');if(frame.contentWindow)frame.contentWindow.postMessage({type:'EPIC_INVITE_LIVE_UPDATE',config:getConfig(),slideTunes:storySlides.map(x=>x.tune),songData,volume:+$('volume').value},'*');}
+function updatePreview(forceReload=false){
+ if(!template)return;
+ const frame=$('frame');
+ if(forceReload||!previewInitialized){
+  previewInitialized=true;previewReady=false;
+  frame.srcdoc=buildHTML();
+  return;
+ }
+ if(previewReady)sendLiveUpdate();
+}
+function setStatus(t){$('status').textContent=t;}
+$('refresh').onclick=()=>{updatePreview(true);setStatus('Preview refreshed.');};
+$('reload').onclick=()=>updatePreview(true);
+$('fitView').onclick=()=>{$('previewstage').className='previewstage';};
+$('tabletView').onclick=()=>{$('previewstage').className='previewstage tablet';};
+$('mobileView').onclick=()=>{$('previewstage').className='previewstage mobile';};
+$('addFunction').onclick=()=>{functionCards.push({n:'New Function',d:'',t:'',p:'',dc:'',c:'#c9a24b',i:'star'});renderFunctions();updatePreview(true);};
+$('addSlide').onclick=()=>{storySlides.push({title:'New moment',subtitle:'Add your text here',photo:'',tune:{zoom:1,x:50,y:50}});renderPhotos();updatePreview(true);};
+$('undoSlide').onclick=()=>{if(!deletedSlide)return;storySlides.splice(deletedSlide.index,0,deletedSlide.slide);deletedSlide=null;$('undoSlide').disabled=true;renderPhotos();updatePreview(true);};
+$('restore').onclick=()=>{sections=sectionNames.map(x=>({id:x[0],name:x[1],on:true}));renderSections();updatePreview(true);};
+$('song').onchange=async()=>{let f=$('song').files[0];if(!f)return;if(f.size>12*1024*1024){alert('Please choose an audio file under 12 MB for this prototype.');return;}songData=await fileData(f);$('songPreview').src=songData;$('songPreview').style.display='block';setStatus('Song loaded.');updatePreview(true);};
+$('volume').oninput=updatePreview;
+['groom','bride','gp','bp','cl','vn','date','va','maps','rc'].forEach(id=>$(id).addEventListener('input',updatePreview));
+function projectData(){return {version:1,config:getConfig(),sections,storySlides,functionCards,songData,volume:+$('volume').value};}
+function downloadBlob(blob,name){let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+$('download').onclick=()=>{downloadBlob(new Blob([buildHTML()],{type:'text/html'}),'epic-invites-custom-invitation.html');setStatus('Invitation HTML exported. This file can be uploaded to hosting; it is not yet a public URL.');};
+$('save').onclick=()=>{try{downloadBlob(new Blob([JSON.stringify(projectData())],{type:'application/json'}),'epic-invites-draft-backup.json');setStatus('Draft backup downloaded. Keep this JSON file to continue editing later.');}catch(e){setStatus('Could not create draft backup.');}};
+$('loadDraft').onclick=()=>$('draftFile').click();
+$('draftFile').onchange=async()=>{let file=$('draftFile').files[0];if(!file)return;try{let d=JSON.parse(await file.text());if(!d.config||!Array.isArray(d.storySlides))throw Error('Invalid draft file');
+ for(let id of ['groom','bride','gp','bp','cl','vn','va','maps','rc'])$(id).value=d.config[id]||'';
+ $('date').value=(d.config.date||'2027-02-21T07:42:00+05:30').slice(0,16);
+ sections=d.sections||sections;storySlides=d.storySlides;functionCards=d.functionCards||[];songData=d.songData||'';$('volume').value=d.volume??.35;
+ renderSections();renderFunctions();renderPhotos();if(songData){$('songPreview').src=songData;$('songPreview').style.display='block';}
+ updatePreview(true);setStatus('Draft backup loaded successfully.');
+ }catch(e){setStatus('Could not load this draft backup: '+e.message);}};
+$('customerPreview').onclick=()=>{let blob=new Blob([buildHTML()],{type:'text/html'}),url=URL.createObjectURL(blob),w=window.open(url,'_blank');if(!w){setStatus('Pop-up blocked. Allow pop-ups for localhost and try again.');return;}setStatus('Customer preview opened in a new tab.');};
+async function init(){
+ template=await (await fetch('templates/12134.html')).text();
+ let m=template.match(/\/\*CFG\*\/var C=(.*?);\/\*END\*\//s),c=m?JSON.parse(m[1]):{};
+ for(let id of ['groom','bride','gp','bp','cl','vn','va','maps','rc'])$(id).value=c[id]||'';
+ $('date').value=(c.date||'2027-02-21T07:42:00+05:30').slice(0,16);
+ window.defaultFuncs=c.funcs||[];functionCards=JSON.parse(JSON.stringify(c.funcs||[]));
+ storySlides=(c.story||[]).map((x,i)=>({title:x[0]||'',subtitle:x[1]||'',photo:(c.photos||[])[i]||'',tune:{zoom:1,x:50,y:50}}));
+ renderSections();renderFunctions();renderPhotos();updatePreview(true);setStatus('Template loaded. Edit any field to update preview.');
+}
+init().catch(e=>{setStatus('Could not load template. Open this folder using a local web server, not by double-clicking editor.html.');console.error(e);});
+</script></body></html>
