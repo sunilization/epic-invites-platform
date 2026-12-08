@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>EPIC INVITES — Scrolling Invitation Editor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%233b0718%22/%3E%3Ctext x=%2232%22 y=%2245%22 text-anchor=%22middle%22 font-size=%2244%22 fill=%22%23e9c879%22 font-family=%22Georgia%22%3EE%3C/text%3E%3C/svg%3E">
 <style>
 :root{--wine:#6e1f2f;--gold:#c9a24b;--cream:#fbf4ec;--ink:#29151b}
 *{box-sizing:border-box}body{margin:0;background:#f7f1ed;color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
@@ -24,6 +25,7 @@ button{border:0;border-radius:8px;padding:9px 12px;font-weight:650;cursor:pointe
 .previewstage{flex:1;min-height:0;overflow:auto;background:#f4e9e5;display:flex;justify-content:center;align-items:flex-start;padding:0}.previewstage iframe{display:block;flex:0 0 100%;width:100%;height:100%;min-height:620px;border:0;background:#fff;transition:width .2s ease}.previewstage.mobile iframe{flex:0 0 390px;width:390px;max-width:100%}.previewstage.tablet iframe{flex:0 0 768px;width:768px;max-width:100%}
 .note{background:#fff7e7;border-left:3px solid var(--gold);padding:9px 11px;border-radius:5px;font-size:12px;margin:10px 0}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.panel{max-height:none}.preview{position:relative;top:auto;height:78vh;min-height:560px}.previewstage iframe{min-height:500px}header{padding:14px}}
+@media(max-width:600px){.layout{padding:10px}.grid2{grid-template-columns:1fr}.previewbar{flex-wrap:wrap;justify-content:flex-start}.previewbar>span{flex:1 1 100%}.previewbar>div{margin-left:auto}}
 </style></head>
 <body>
 <header><div><div class="brand">EPIC <span>INVITES</span></div><small>Scrolling Invitation Editor · Prototype 01</small></div><small>Royal Maroon & Gold</small></header>

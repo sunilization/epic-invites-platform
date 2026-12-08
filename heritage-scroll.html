@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2212%22 fill=%22%233b0718%22/%3E%3Ctext x=%2232%22 y=%2245%22 text-anchor=%22middle%22 font-size=%2244%22 fill=%22%23e9c879%22 font-family=%22Georgia%22%3EE%3C/text%3E%3C/svg%3E">
 <title>Arjun &amp; Meghana - Wedding Invitation</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -266,21 +267,23 @@ function burst(n,conf){for(var i=0;i<n;i++){var p=document.createElement('div');
 
 /* music: supplied EPIC INVITES wedding soundtrack */
 var weddingSong=document.getElementById('weddingSong'),playing=false;
-function startMusic(){
+function startMusic(fromBeginning){
  if(!weddingSong)return;
  weddingSong.volume=.62;
+ if(fromBeginning){try{weddingSong.currentTime=0}catch(e){}}
  var p=weddingSong.play();
  if(p&&p.then){p.then(function(){playing=true;$('#mus').textContent='\u275A\u275A'}).catch(function(){playing=false;$('#mus').textContent='\u266B'})}
  else{playing=true;$('#mus').textContent='\u275A\u275A'}
 }
+['play','pause','ended'].forEach(function(type){weddingSong.addEventListener(type,function(){playing=!weddingSong.paused;$('#mus').textContent=playing?'\u275A\u275A':'\u266B'})});
 $('#mus').onclick=function(){
  if(!weddingSong)return;
  if(playing){weddingSong.pause();playing=false;this.textContent='\u266B'}
- else{startMusic()}
+ else{startMusic(false)}
 };
 /* open */
 function openInvite(){if(opened)return;opened=true;
- try{$('#book').classList.add('open');burst(24,false);startMusic()}catch(e){}
+ try{$('#book').classList.add('open');burst(24,false);startMusic(true)}catch(e){}
  setTimeout(show,1900)}
 function show(){$('#cover').classList.add('gone');document.body.classList.remove('lock');$('#mus').style.display='block';
  typeName($('#gn'),C.groom);setTimeout(function(){typeName($('#bn'),C.bride)},C.groom.length*140+500);
