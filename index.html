@@ -129,11 +129,39 @@ const categories=[
 const categoryGrid=document.getElementById('categoryGrid');
 function artClass(i){return ['','blue','pink','plum'][i%4]}
 function drawCategories(){categoryGrid.innerHTML=categories.map(c=>`<article class="category-card" onclick="showCollection('${c.id}')"><div class="category-art"><div class="category-symbol">${c.symbol}</div></div><div class="category-info"><h3>${c.name}</h3><p>${c.desc}</p><span class="text-link">Explore collection&nbsp; →</span></div></article>`).join('')}
-function page(id){document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(id).classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
+let selectedCategory='wedding';
+function page(id, addHistory=true){
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  const target=document.getElementById(id); if(!target)return;
+  target.classList.add('active');
+  if(addHistory){
+    const state={page:id,category:selectedCategory};
+    const current=history.state;
+    if(!current || current.page!==id || current.category!==selectedCategory){
+      history.pushState(state,'', '#'+id.replace('Page','').toLowerCase());
+    }
+  }
+  window.scrollTo({top:0,behavior:'smooth'});
+}
 function goHome(){page('homePage')}
 function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:'smooth'}),80)}
-let selectedCategory='wedding';
-function showCollection(id){selectedCategory=id;const c=categories.find(x=>x.id===id);document.getElementById('collectionEyebrow').textContent=c.name.toUpperCase()+' · THE COLLECTION';document.getElementById('collectionTitle').innerHTML=`${c.name} <em>collection</em>`;document.getElementById('collectionCopy').textContent=c.desc;document.getElementById('templateGrid').innerHTML=c.templates.map((t,i)=>`<article class="template-card"><div class="template-art ${artClass(i)}"><div class="mini-invite"><small>YOU ARE INVITED</small><b>${t}</b><span style="font:9px Montserrat;margin-top:12px">A SPECIAL DAY</span></div></div><div class="template-info"><h3>${t}</h3><button onclick="chooseTemplate('${t}',${i})">View live demo&nbsp; →</button></div></article>`).join('');page('collectionPage')}
+function renderCollection(id){
+  selectedCategory=id;
+  const c=categories.find(x=>x.id===id); if(!c)return;
+  document.getElementById('collectionEyebrow').textContent=c.name.toUpperCase()+' · THE COLLECTION';
+  document.getElementById('collectionTitle').innerHTML=`${c.name} <em>collection</em>`;
+  document.getElementById('collectionCopy').textContent=c.desc;
+  document.getElementById('templateGrid').innerHTML=c.templates.map((t,i)=>`<article class="template-card"><div class="template-art ${artClass(i)}"><div class="mini-invite"><small>YOU ARE INVITED</small><b>${t}</b><span style="font:9px Montserrat;margin-top:12px">A SPECIAL DAY</span></div></div><div class="template-info"><h3>${t}</h3><button onclick="chooseTemplate('${t}',${i})">View live demo&nbsp; →</button></div></article>`).join('');
+}
+function showCollection(id,addHistory=true){renderCollection(id);page('collectionPage',addHistory)}
+window.addEventListener('popstate',event=>{
+  const state=event.state;
+  if(!state || !state.page){page('homePage',false);return;}
+  if(state.page==='collectionPage'){showCollection(state.category||'wedding',false);return;}
+  if(state.page==='editorPage'){page('editorPage',false);render();return;}
+  page(state.page,false);
+});
+if(!history.state || !history.state.page){history.replaceState({page:'homePage',category:'wedding'},'','#home');}
 function chooseTemplate(name,i){
  if(name==='Heritage Scroll'){
    window.location.href='/preview.html';
