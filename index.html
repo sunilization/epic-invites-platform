@@ -134,7 +134,18 @@ function goHome(){page('homePage')}
 function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:'smooth'}),80)}
 let selectedCategory='wedding';
 function showCollection(id){selectedCategory=id;const c=categories.find(x=>x.id===id);document.getElementById('collectionEyebrow').textContent=c.name.toUpperCase()+' · THE COLLECTION';document.getElementById('collectionTitle').innerHTML=`${c.name} <em>collection</em>`;document.getElementById('collectionCopy').textContent=c.desc;document.getElementById('templateGrid').innerHTML=c.templates.map((t,i)=>`<article class="template-card"><div class="template-art ${artClass(i)}"><div class="mini-invite"><small>YOU ARE INVITED</small><b>${t}</b><span style="font:9px Montserrat;margin-top:12px">A SPECIAL DAY</span></div></div><div class="template-info"><h3>${t}</h3><button onclick="chooseTemplate('${t}',${i})">View live demo&nbsp; →</button></div></article>`).join('');page('collectionPage')}
-function chooseTemplate(name,i){const map=['green','blue','floral','plum'];$('template').value=map[i%map.length];$('projectLabel').value=name+' · New project';$('eyebrow').value=selectedCategory==='wedding'?'Together with our families':'You are warmly invited';$('message').value='request the pleasure of your company as we celebrate this special occasion';render();page('editorPage')}
+function chooseTemplate(name,i){
+ if(name==='Heritage Scroll'){
+   window.location.href='/preview.html';
+   return;
+ }
+ const map=['green','blue','floral','plum'];
+ $('template').value=map[i%map.length];
+ $('projectLabel').value=name+' · New project';
+ $('eyebrow').value=selectedCategory==='wedding'?'Together with our families':'You are warmly invited';
+ $('message').value='request the pleasure of your company as we celebrate this special occasion';
+ render();page('editorPage')
+}
 function openEditor(){page('editorPage');render()}
 const $=id=>document.getElementById(id);
 const fields=['projectLabel','template','name1','name2','eyebrow','message','date','time','venue','address','closing'];
