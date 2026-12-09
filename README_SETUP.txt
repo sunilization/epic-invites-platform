@@ -1,6 +1,6 @@
-# EPIC INVITES — Cloudflare Pages + Razorpay starter
+# EPIC INVITES — Cloudflare Pages deployment
 
-This package preserves the supplied EPIC INVITES V2 HTML design and adds Cloudflare Pages Functions for Razorpay order creation and server-side payment verification.
+This repository contains the existing EPIC INVITES website, invitation demos, and Cloudflare Pages Functions for Razorpay order creation and server-side payment verification. The production Cloudflare Pages project is `epic-invites-platform`, connected to this GitHub repository on the `main` branch.
 
 ## Important
 - The displayed ₹199 is a sample price. The server uses `PRICE_PAISE` (default `19900` = ₹199).
@@ -9,19 +9,19 @@ This package preserves the supplied EPIC INVITES V2 HTML design and adds Cloudfl
 - Razorpay must be configured to capture payments. The verification endpoint deliberately unlocks only `captured` payments.
 - This is a first payment integration foundation. Before taking real customer payments, add rate limiting, order persistence/one-time download tokens, privacy/terms/refund pages, and test with Razorpay Test Mode.
 
-## Deploy as a NEW Cloudflare Pages project
-Keep the existing InviteBloom/old site untouched. Create a separate project for EPIC INVITES.
+## Existing Cloudflare Pages deployment
+Use the existing `epic-invites-platform` Pages project connected to `https://github.com/sunilization/epic-invites-platform`.
 
-1. Upload this folder to a new GitHub repository, e.g. `epic-invites-platform`.
-2. In Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git.
-3. Select the new repository.
-4. Framework preset: `None`; Build command: leave blank; Build output directory: `/`.
-5. Deploy.
+- Production branch: `main`
+- Framework preset: `None`
+- Build command: leave blank (the site is static HTML/CSS/JavaScript)
+- Build output directory: `/` (repository root)
+- Functions directory: `functions/` (Cloudflare Pages deploys these with Git integration)
 
-Cloudflare Pages Functions are deployed automatically from the `functions/` folder when using Git integration.
+After the reviewed changes are approved, push them to `main`; the existing Pages Git integration will build and deploy this repository. Do not create another Pages project.
 
 ## Add Razorpay environment variables
-In the new Pages project → Settings → Variables and Secrets, add:
+In the existing `epic-invites-platform` Pages project → Settings → Variables and Secrets, add:
 - `RAZORPAY_KEY_ID` — Razorpay Test Mode key ID first
 - `RAZORPAY_KEY_SECRET` — Razorpay Test Mode secret (mark as secret)
 - `PRICE_PAISE` — `19900` for ₹199 (sample)
