@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://epic-invites-platform.pages.dev/sitemap.xml
