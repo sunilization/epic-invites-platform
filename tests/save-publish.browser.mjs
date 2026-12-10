@@ -146,7 +146,31 @@ try {
   await shopper.locator('#featuredTemplates').getByText(/₹305/).waitFor();
   assert.equal(await shopper.locator('#featuredTemplates .template-art').evaluate(node => node.clientHeight),220);
   assert.equal(await shopper.getByRole('heading',{name:'Browser Garden',exact:true}).count(),0);
-  await shopper.getByRole('button',{name:'Explore collection →',exact:true}).first().click();
+  const categories = ['Wedding', 'Birthdays', 'Saree Ceremony', 'Engagement', 'Naming Ceremony', 'Housewarming'];
+  for (const width of [1440, 390]) {
+    await shopper.setViewportSize({ width, height: 900 });
+    const cards = shopper.locator('#categoryGrid .category-card');
+    assert.equal(await cards.count(), categories.length);
+    for (const [index, name] of categories.entries()) {
+      const card = cards.nth(index);
+      const link = card.getByRole('link', { name: 'Explore collection →' });
+      assert.equal(await card.locator('h3').textContent(), name);
+      assert.deepEqual(await link.evaluate(node => {
+        const style = getComputedStyle(node);
+        return [node.tagName, style.backgroundColor, style.borderTopWidth, style.fontSize];
+      }), ['SPAN', 'rgba(0, 0, 0, 0)', '0px', '12px']);
+      if (width === 1440) {
+        await link.hover();
+        assert.equal(await card.evaluate(node => node.matches(':hover')), true);
+      }
+      await link.click();
+      await shopper.getByRole('heading', { name: name + ' collection' }).waitFor();
+      await shopper.getByRole('button', { name: 'HOME', exact: true }).first().click();
+    }
+    assert.equal(await shopper.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+  await shopper.setViewportSize({ width:1440, height:900 });
+  await shopper.locator('#categoryGrid').getByRole('link', { name: 'Explore collection →' }).first().press('Enter');
   await shopper.getByRole('heading',{name:'Wedding collection'}).waitFor();
   await shopper.getByRole('button',{name:'View live demo'}).first().click();
   await shopper.getByRole('heading',{name:'Create your invitation'}).waitFor();

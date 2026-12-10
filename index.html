@@ -311,7 +311,12 @@ function drawManagedCategories() {
     const info = catalogNode('div', null, card, 'category-info');
     catalogNode('h3', item.name, info);
     catalogNode('p', item.description, info);
-    catalogNode('button', 'Explore collection →', info, 'text-link');
+    const link = catalogNode('span', 'Explore collection\u00a0 →', info, 'text-link');
+    link.setAttribute('role', 'link');
+    link.tabIndex = 0;
+    link.addEventListener('keydown', event => {
+      if (event.key === 'Enter') showCollection(item.id);
+    });
     card.addEventListener('click', () => showCollection(item.id));
   }
 }
