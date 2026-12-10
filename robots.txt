@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://epic-invites-platform.pages.dev/sitemap.xml
+Sitemap: https://epicinvites.co.in/sitemap.xml
