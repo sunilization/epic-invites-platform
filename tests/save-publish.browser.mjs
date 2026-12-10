@@ -144,6 +144,7 @@ try {
   await shopper.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await shopper.getByRole('heading',{name:'Browser Garden Updated',exact:true}).waitFor();
   await shopper.locator('#featuredTemplates').getByText(/₹305/).waitFor();
+  assert.equal(await shopper.locator('#featuredTemplates .template-art').evaluate(node => node.clientHeight),220);
   assert.equal(await shopper.getByRole('heading',{name:'Browser Garden',exact:true}).count(),0);
   await shopper.getByRole('button',{name:'Explore collection →',exact:true}).first().click();
   await shopper.getByRole('heading',{name:'Wedding collection'}).waitFor();
