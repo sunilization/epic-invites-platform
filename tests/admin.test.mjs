@@ -11,6 +11,8 @@ import { onRequestPost as createOrder } from '../functions/api/create-order.js';
 import { onRequestPost as verifyPayment } from '../functions/api/verify-payment.js';
 import { onRequestPost as freeExport } from '../functions/api/free-export.js';
 import { onRequestPost as paidDownload } from '../functions/api/paid-download.js';
+import { onRequestPost as downloadEvent } from '../functions/api/download-event.js';
+import { onRequestGet as turnstileConfig } from '../functions/api/turnstile-config.js';
 import { onRequestPost as paymentWebhook } from '../functions/api/payment-webhook.js';
 
 const migration = readFileSync(new URL('../migrations/0003_admin_catalog.sql', import.meta.url), 'utf8');
@@ -20,6 +22,7 @@ function localDatabase() {
   sql.exec(migration);
   sql.exec(migration);
   sql.exec(readFileSync(new URL('../migrations/0004_checkout.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0005_heritage_notifications.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
       const statement = sql.prepare(query);
@@ -293,4 +296,43 @@ test('checkout prices and reserves one provider order, and rejects unverified fu
   assert.equal((await paymentWebhook({ env, request: signed() })).status, 200);
   assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM epic_checkout_webhooks').first()).count, 1);
   assert.equal((await paidDownload({ env, request: shopPost('paid-download', { attemptToken }) })).status, 403);
+});
+
+
+test('opt-in Heritage notification deduplicates accepted exports and isolates delivery failure', async context => {
+  const db = localDatabase();
+  const env = {
+    DOWNLOAD_DB: db, DOWNLOAD_RATE_LIMIT_SECRET: 'fixture-ip',
+    TURNSTILE_SITE_KEY: 'fixture_site', TURNSTILE_SECRET_KEY: 'fixture-turnstile',
+    WHATSAPP_ACCESS_TOKEN: 'fixture-provider', WHATSAPP_PHONE_NUMBER_ID: '123',
+    WHATSAPP_API_VERSION: 'v10.0', WHATSAPP_RECIPIENT_NUMBER: '1234567890', WHATSAPP_FREE_TEMPLATE_NAME: 'free_fixture',
+  };
+  assert.deepEqual(await turnstileConfig({ env }).json(), { enabled: false });
+  env.EPIC_HERITAGE_NOTIFICATIONS = 'enabled';
+  assert.deepEqual(await turnstileConfig({ env }).json(), { enabled: true, siteKey: 'fixture_site' });
+  let verifications = 0;
+  let sends = 0;
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.includes('/siteverify')) {
+      verifications++;
+      return Response.json({ success: true, action: 'invite_export', hostname: 'shop.example.test' });
+    }
+    sends++;
+    assert.equal(JSON.parse(options.body).template.name, 'free_fixture');
+    return new Response(null, { status: 502 });
+  });
+  const pending = [];
+  const submit = () => {
+    const request = shopPost('download-event', {
+      invitationId: 'heritage-scroll-12134', eventId: '11111111-1111-4111-8111-111111111111', turnstileToken: 'fixture',
+    });
+    request.headers.set('CF-Connecting-IP', '192.0.2.1');
+    return downloadEvent({ request, env, waitUntil: promise => pending.push(promise) });
+  };
+  assert.equal((await submit()).status, 202);
+  assert.deepEqual(await (await submit()).json(), { accepted: true, duplicate: true });
+  await Promise.all(pending);
+  assert.equal(verifications, 1);
+  assert.equal(sends, 1);
+  assert.equal((await db.prepare('SELECT status FROM epic_heritage_notifications').first()).status, 'notification_failed');
 });

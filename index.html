@@ -361,7 +361,7 @@ function drawManagedTemplates(items, grid) {
         const download = catalogNode('a', 'Download HTML', actions);
         download.href = media + 'html?download';
       } else {
-        catalogNode('p', 'Checkout not configured', actions);
+        catalogNode('p', 'Paid checkout is currently unavailable.', actions);
       }
     } else {
       const button = catalogNode('button', item.kind === 'heritage' ? 'Open free demo →' : 'View live demo →', actions);

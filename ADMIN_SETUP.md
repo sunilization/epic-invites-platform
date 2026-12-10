@@ -40,6 +40,10 @@ The public storefront keeps paid checkout unavailable. Payment endpoints require
 - Pass the gateway callback to `POST /api/verify-payment` with that same attempt token. Register `POST /api/payment-webhook` for captured payments and processed refunds. A pending status leaves delivery locked. Failed checkout attempts can reopen the same provider order. A verified capture permits `POST /api/paid-download` for 24 hours using the original attempt token.
 - Before enabling a test environment, restrict its audience and rate-limit checkout endpoints. Verify private R2 access, timeouts, late capture, duplicate callbacks and events, retry on the same attempt, refunds, and access expiration. Live checkout requires a separately reviewed and approved code release. Establish support procedures for ambiguous provider creation, expired recovery and artifact retention before that release.
 
+### Optional Heritage notifications
+
+The Heritage export works with notifications disabled. Enable free Heritage notifications only on an approved environment with an isolated `DOWNLOAD_DB`, migration `0005_heritage_notifications.sql`, and Turnstile and approved WhatsApp template configuration. Set `EPIC_HERITAGE_NOTIFICATIONS=enabled` only after verifying the approved test recipient, hostname-specific Turnstile settings and a retention policy for the download database. Paid notification behavior is outside this integration. Notification validation and delivery happen after the browser starts the free download.
+
 ### Catalog publishing
 
 Bind the approved production storefront and its Access-protected production admin to the same **production** D1 catalog and private R2 bucket. Keep preview bindings separate. Once the catalog reader is deployed to production, publish production edits from the production admin. Draft saves, uploads and preview publishing do not copy data across environments. Promote the code separately from content and use an approved, reviewed data migration for any requested transfer of specific preview content.
