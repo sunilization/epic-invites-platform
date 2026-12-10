@@ -161,7 +161,7 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
   <div class="editor-wrap">
     <section class="panel">
       <div class="breadcrumb"><button onclick="showCategories()">COLLECTIONS</button><span>/</span><span>EDITOR</span></div>
-      <h2>Create your invitation</h2><p class="sub">Personalise your invitation, preview every change and download it after secure payment.</p>
+      <h2>Create your invitation</h2><p class="sub">Personalise your invitation and preview every change.</p>
       <div class="clientrow"><select id="projectSelect" aria-label="Select client"></select><button class="small-btn" id="newBtn">+ New</button></div>
       <label>Project name</label><input id="projectLabel" placeholder="e.g. Rahul &amp; Priya">
       <label>Invitation template</label><select id="template"><option value="green">Royal Heritage</option><option value="scratch">Golden Celebration</option><option value="blue">Blue Serenity</option><option value="floral">Blossom</option><option value="plum">Forever</option></select>
@@ -177,13 +177,13 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
       <div class="payment-box" id="paymentBox">
         <div class="payment-kicker">YOUR INVITATION</div>
         <div class="payment-price">₹199 <span>one-time</span></div>
-        <p>Personalise your design, preview it and unlock your downloadable invitation after secure payment.</p>
+        <p>Personalise your design and preview it before saving your draft.</p>
         <div class="payment-safe">🔒 Secure checkout · Download after verified payment</div>
         <div class="note" style="margin-top:8px">Paid checkout is currently unavailable. You can save your draft and return later.</div>
       </div>
 
       <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Download</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
-      <p class="note" id="exportNote">Your draft is saved in this browser on this device. Final download unlocks only after payment is verified by the EPIC INVITES server.</p>
+      <p class="note" id="exportNote">Your draft is saved in this browser on this device. Paid downloads are currently unavailable.</p>
     </section>
     <section class="preview-shell">
       <div class="preview-top"><strong>YOUR LIVE INVITATION PREVIEW</strong><span>Updates as you edit</span></div>
@@ -291,11 +291,11 @@ function drawEditorPrice() {
   const paymentBox = $('paymentBox');
   paymentBox.querySelector('p').textContent = item?.free ?
     'Personalise your design and download it as an HTML file.' :
-    'Personalise your design, preview it and unlock your downloadable invitation after secure payment.';
+    'Personalise your design and preview it before saving your draft.';
   paymentBox.querySelector('.note').hidden = Boolean(item?.free);
   $('exportNote').textContent = item?.free ?
     'Your draft is saved in this browser on this device.' :
-    'Your draft is saved in this browser on this device. Final download unlocks only after payment is verified by the EPIC INVITES server.';
+    'Your draft is saved in this browser on this device. Paid downloads are currently unavailable.';
 }
 function drawManagedCategories() {
   categoryGrid.replaceChildren();
