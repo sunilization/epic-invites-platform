@@ -43,7 +43,13 @@ export async function onRequestPost({ request, env }) {
       headers: { "Authorization": `Basic ${auth}` }
     });
     const payment = await paymentResponse.json();
-    const expectedAmount = Number(env.PRICE_PAISE || "19900");
+    const catalogOrder = env.CATALOG_DB && await env.CATALOG_DB.prepare(
+      "SELECT template_id,amount FROM epic_catalog_checkout WHERE order_id=?"
+    ).bind(razorpay_order_id).first();
+    if ((catalogOrder?.template_id ?? null) !== (body.templateId ?? null)) {
+      return new Response(JSON.stringify({ verified: false, error: "Order does not match the selected template." }), { status: 400, headers });
+    }
+    const expectedAmount = catalogOrder?.amount ?? Number(env.PRICE_PAISE || "19900");
 
     if (!paymentResponse.ok ||
         payment.order_id !== razorpay_order_id ||

@@ -104,6 +104,13 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
 #downloadBtn{background:linear-gradient(135deg,#e6c46c,#c99b38);color:#28130d}
 #downloadBtn:disabled{opacity:.6;cursor:wait}
 
+.demo-ribbon[hidden]{display:none}
+.catalog-notice{text-align:center;padding:.7rem 1rem;margin:0;background:#451326;color:#f1d69b}
+.catalog-thumb{display:block;width:100%;height:100%;object-fit:cover}
+.catalog-price{margin:.35rem 0;color:#e7c788}
+.catalog-price del{opacity:.75;margin-right:.5rem}
+.catalog-links{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+#catalogContact a{margin-left:1rem}
 </style>
 </head>
 <body>
@@ -114,11 +121,12 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
 </header>
 
 <section id="homePage" class="page active">
+  <p id="announcement" class="catalog-notice" hidden></p>
   <div class="hero">
     <div>
       <div class="eyebrow">DIGITAL INVITATIONS · MADE PERSONAL</div>
-      <h1>Invitations that <em>unfold</em> as you scroll.</h1>
-      <p>A beautiful invitation for every celebration — thoughtfully designed, easy to personalise and shared as one special link.</p>
+      <h1 id="homeHeading">Invitations that <em>unfold</em> as you scroll.</h1>
+      <p id="homeSubheading">A beautiful invitation for every celebration — thoughtfully designed, easy to personalise and shared as one special link.</p>
       <div class="actions"><button class="btn" onclick="showCategories()">Explore collections</button><button class="btn ghost" onclick="openEditor()">Create your invitation</button></div>
     </div>
     <div class="hero-art" aria-label="Layered invitation cards">
@@ -127,6 +135,8 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
       <article class="invite-card front"><small>EPIC INVITES</small><strong>Save the<br>date</strong></article>
     </div>
   </div>
+  <p id="promotionalOffer" class="catalog-notice" hidden></p>
+  <section class="section" id="featuredCatalog" hidden><div class="section-head"><h2 class="section-title">Featured invitations</h2></div><div class="template-grid" id="featuredTemplates"></div></section>
   <section class="section" id="collections">
     <div class="section-head"><div class="eyebrow">THE COLLECTION</div><h2 class="section-title">Find your <em>perfect</em> invitation</h2><div class="section-copy">Choose an occasion to explore its invitation collection.</div></div>
     <div class="category-grid" id="categoryGrid"></div>
@@ -167,7 +177,7 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
       </div>
 
       <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Download</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
-      <p class="note">Your draft is saved in this browser on this device. Final download unlocks only after payment is verified by the EPIC INVITES server.</p>
+      <p class="note" id="exportNote">Your draft is saved in this browser on this device. Final download unlocks only after payment is verified by the EPIC INVITES server.</p>
     </section>
     <section class="preview-shell">
       <div class="preview-top"><strong>YOUR LIVE INVITATION PREVIEW</strong><span>Updates as you edit</span></div>
@@ -182,7 +192,7 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
     </section>
   </div>
 </section>
-<footer>EPIC INVITES · Make every celebration unforgettable</footer>
+<footer>EPIC INVITES · Make every celebration unforgettable <span id="catalogContact"></span></footer>
 <div id="toast"></div>
 <script>
 const categories=[
@@ -193,11 +203,13 @@ const categories=[
  {id:'naming',name:'Naming Ceremony',symbol:'N',desc:'A little name, a lifetime of love.',templates:['Little Heirloom','Blue Serenity','Blossom']},
  {id:'housewarming',name:'Housewarming',symbol:'H',desc:'A warm welcome to a beautiful new beginning.',templates:['New Beginnings','Classic Gold','Royal Heritage']}
 ];
+let managedCatalog;
+let templateId = null;
 const categoryGrid=document.getElementById('categoryGrid');
 const heroArt=document.querySelector('.hero-art');
 if(heroArt){heroArt.addEventListener('pointermove',e=>{const r=heroArt.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;heroArt.style.setProperty('--mx',(x*9).toFixed(2)+'deg');heroArt.style.setProperty('--my',(y*-7).toFixed(2)+'deg')});heroArt.addEventListener('pointerleave',()=>{heroArt.style.setProperty('--mx','0deg');heroArt.style.setProperty('--my','0deg')})}
 function artClass(i){return ['','blue','pink','plum'][i%4]}
-function drawCategories(){categoryGrid.innerHTML=categories.map(c=>`<article class="category-card" onclick="showCollection('${c.id}')"><div class="category-art"><div class="category-symbol">${c.symbol}</div></div><div class="category-info"><h3>${c.name}</h3><p>${c.desc}</p><span class="text-link">Explore collection&nbsp; →</span></div></article>`).join('')}
+function drawCategories(){if(managedCatalog){drawManagedCategories();return}categoryGrid.innerHTML=categories.map(c=>`<article class="category-card" onclick="showCollection('${c.id}')"><div class="category-art"><div class="category-symbol">${c.symbol}</div></div><div class="category-info"><h3>${c.name}</h3><p>${c.desc}</p><span class="text-link">Explore collection&nbsp; →</span></div></article>`).join('')}
 let selectedCategory='wedding';
 function page(id, addHistory=true){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -216,6 +228,7 @@ function goHome(){page('homePage')}
 function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:'smooth'}),80)}
 function renderCollection(id){
   selectedCategory=id;
+  if(managedCatalog){renderManagedCollection(id);return}
   const c=categories.find(x=>x.id===id); if(!c)return;
   document.getElementById('collectionEyebrow').textContent=c.name.toUpperCase()+' · THE COLLECTION';
   document.getElementById('collectionTitle').innerHTML=`${c.name} <em>collection</em>`;
@@ -230,31 +243,177 @@ window.addEventListener('popstate',event=>{
   if(state.page==='editorPage'){page('editorPage',false);render();return;}
   page(state.page,false);
 });
-if(!history.state || !history.state.page){history.replaceState({page:'homePage',category:'wedding'},'','#home');}
-else if(history.state.page==='collectionPage'){selectedCategory=history.state.category||'wedding';renderCollection(selectedCategory);page('collectionPage',false);}
-else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';page('editorPage',false);render();}
-else{page(history.state.page,false);}
 function chooseTemplate(name,i){
  if(name==='Heritage Scroll'){
    window.location.href='/preview.html';
    return;
  }
  const map=['green','blue','floral','plum'];
+ templateId=null;
  $('template').value=map[i%map.length];
  $('projectLabel').value=name+' · New project';
  $('eyebrow').value=selectedCategory==='wedding'?'Together with our families':'You are warmly invited';
  $('message').value='request the pleasure of your company as we celebrate this special occasion';
  render();page('editorPage')
 }
-function openEditor(){page('editorPage');render()}
+function openEditor(){templateId=null;page('editorPage');render()}
 const $=id=>document.getElementById(id);
+
+function catalogNode(tag, text, parent, className) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  parent.append(node);
+  return node;
+}
+function managedTemplate(id) {
+  return managedCatalog?.templates.find(item => item.id === id)?.published;
+}
+function priceLabel(amount) {
+  return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(amount / 100);
+}
+function saveInvitationFile(draft) {
+  const url = URL.createObjectURL(new Blob([exportHTML(draft)], { type: 'text/html' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'epic-invite.html';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+function drawEditorPrice() {
+  const item = managedTemplate(templateId);
+  const price = document.querySelector('.payment-price');
+  price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : '₹199 '));
+  if (!item) catalogNode('span', 'one-time', price);
+  $('downloadBtn').textContent = item?.free ? 'Download HTML' : 'Pay & Download';
+  document.querySelector('.payment-safe').hidden = Boolean(item?.free);
+  const paymentBox = $('paymentBox');
+  paymentBox.querySelector('p').textContent = item?.free ?
+    'Personalise your design and download it as an HTML file.' :
+    'Personalise your design, preview it and unlock your downloadable invitation after secure payment.';
+  paymentBox.querySelector('.note').hidden = Boolean(item?.free);
+  $('exportNote').textContent = item?.free ?
+    'Your draft is saved in this browser on this device.' :
+    'Your draft is saved in this browser on this device. Final download unlocks only after payment is verified by the EPIC INVITES server.';
+}
+function drawManagedCategories() {
+  categoryGrid.replaceChildren();
+  for (const item of managedCatalog.categories) {
+    const card = catalogNode('article', null, categoryGrid, 'category-card');
+    const art = catalogNode('div', null, card, 'category-art');
+    catalogNode('div', item.symbol, art, 'category-symbol');
+    const info = catalogNode('div', null, card, 'category-info');
+    catalogNode('h3', item.name, info);
+    catalogNode('p', item.description, info);
+    catalogNode('button', 'Explore collection →', info, 'text-link');
+    card.addEventListener('click', () => showCollection(item.id));
+  }
+}
+function renderManagedCollection(id) {
+  const category = managedCatalog.categories.find(item => item.id === id);
+  const grid = $('templateGrid');
+  const title = $('collectionTitle');
+  grid.replaceChildren();
+  title.replaceChildren();
+  $('collectionEyebrow').textContent = category ? category.name.toUpperCase() + ' · THE COLLECTION' : 'THE COLLECTION';
+  title.append(document.createTextNode(category ? category.name + ' ' : ''));
+  catalogNode('em', 'collection', title);
+  $('collectionCopy').textContent = category?.description || '';
+  const items = managedCatalog.templates.filter(item => item.published.category === id);
+  drawManagedTemplates(items, grid);
+  if (!items.length) catalogNode('p', 'No templates are published in this collection yet.', grid);
+}
+function drawManagedTemplates(items, grid) {
+  grid.replaceChildren();
+  items.sort((a, b) => a.published.position - b.published.position || a.id.localeCompare(b.id));
+  items.forEach(({ id, published: item }, index) => {
+    const card = catalogNode('article', null, grid, 'template-card');
+    const art = catalogNode('div', null, card, 'template-art ' + artClass(index));
+    const media = '/api/catalog/media/' + encodeURIComponent(id) + '/';
+    if (item.thumbnail) {
+      const image = catalogNode('img', null, art, 'catalog-thumb');
+      image.src = media + 'thumbnail';
+      image.alt = '';
+      image.loading = 'lazy';
+    } else {
+      const miniature = catalogNode('div', null, art, 'mini-invite');
+      catalogNode('small', 'YOU ARE INVITED', miniature);
+      catalogNode('b', item.name, miniature);
+    }
+    const info = catalogNode('div', null, card, 'template-info');
+    const title = catalogNode('h3', item.name, info);
+    if (item.kind === 'heritage') catalogNode('span', 'FREE DEMO', title, 'demo-badge');
+    if (item.description) catalogNode('p', item.description, info);
+    const price = catalogNode('p', null, info, 'catalog-price');
+    if (!item.free && item.discount !== null) catalogNode('del', priceLabel(item.price), price);
+    price.append(document.createTextNode(item.free ? 'Free' : priceLabel(item.discount ?? item.price)));
+    const actions = catalogNode('div', null, info, 'catalog-links');
+    if (item.kind === 'uploaded') {
+      if (item.free) {
+        const preview = catalogNode('a', 'View invitation', actions);
+        preview.href = media + 'html';
+        const download = catalogNode('a', 'Download HTML', actions);
+        download.href = media + 'html?download';
+      } else {
+        catalogNode('p', 'Checkout not configured', actions);
+      }
+    } else {
+      const button = catalogNode('button', item.kind === 'heritage' ? 'Open free demo →' : 'View live demo →', actions);
+      button.addEventListener('click', () => {
+        if (item.kind === 'heritage') {
+          window.location.href = '/preview.html';
+          return;
+        }
+        templateId = id;
+        $('template').value = item.theme;
+        $('projectLabel').value = item.name + ' · New project';
+        $('eyebrow').value = item.category === 'wedding' ? 'Together with our families' : 'You are warmly invited';
+        render();
+        page('editorPage');
+      });
+    }
+  });
+}
+async function loadCatalog() {
+  try {
+    const response = await fetch('/api/catalog', { cache: 'no-store' });
+    if (!response.ok) return;
+    managedCatalog = await response.json();
+    drawCategories();
+    if (history.state?.page === 'collectionPage') renderManagedCollection(selectedCategory);
+    const settings = managedCatalog.settings;
+    if (settings.heading) $('homeHeading').textContent = settings.heading;
+    if (settings.subheading) $('homeSubheading').textContent = settings.subheading;
+    for (const [id, value] of [['announcement', settings.announcement], ['promotionalOffer', settings.offer]]) {
+      $(id).textContent = value || '';
+      $(id).hidden = !value;
+    }
+    const contact = $('catalogContact');
+    if (settings.contactEmail) catalogNode('a', 'Email us', contact).href = 'mailto:' + settings.contactEmail;
+    if (settings.whatsapp) catalogNode('a', 'WhatsApp', contact).href = 'https://wa.me/' + settings.whatsapp;
+    const featured = managedCatalog.templates.filter(item => item.published.featured);
+    $('featuredCatalog').hidden = !featured.length;
+    drawManagedTemplates(featured, $('featuredTemplates'));
+    const heritage = managedCatalog.templates.find(item => item.published.kind === 'heritage');
+    const ribbon = document.querySelector('.demo-ribbon');
+    ribbon.hidden = !heritage;
+    if (heritage) {
+      ribbon.querySelector('span').textContent = heritage.published.name.toUpperCase();
+      ribbon.querySelector('a').setAttribute('aria-label', 'Open the free ' + heritage.published.name + ' invitation demo');
+    }
+    drawEditorPrice();
+  } catch {
+    // The bundled storefront is the fallback when the catalog has not been provisioned.
+  }
+}
+
 const fields=['projectLabel','template','name1','name2','eyebrow','message','date','time','venue','address','closing'];
 let projects={},current='',photoData='';
 function defaults(){return {projectLabel:'New Project',template:'green',name1:'Your Name',name2:'Guest Name',eyebrow:'Together with our families',message:'request the pleasure of your company as we celebrate our special occasion',date:'Date',time:'Time',venue:'Venue name',address:'Full venue address',closing:'With love, our families',photoData:''}}
-function readForm(){let o={};fields.forEach(k=>o[k]=$(k).value);o.photoData=photoData;return o}
-function writeForm(o){fields.forEach(k=>$(k).value=o[k]??'');photoData=o.photoData||'';render()}
+function readForm(){let o={};fields.forEach(k=>o[k]=$(k).value);o.photoData=photoData;o.catalogTemplateId=templateId;return o}
+function writeForm(o){templateId=o.catalogTemplateId||null;fields.forEach(k=>$(k).value=o[k]??'');photoData=o.photoData||'';render()}
 function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;setTimeout(()=>$('toast').style.opacity=0,1800)}
-function render(){let d=readForm();$('preview').className='invite tem-'+d.template;$('pName1').textContent=d.name1||'Your Name';$('pName2').textContent=d.name2||'Guest Name';$('pEyebrow').textContent=d.eyebrow;$('pMessage').textContent=d.message;$('pDate').textContent=d.date;$('pTime').textContent=d.time;$('pVenue').textContent=d.venue;$('pAddress').textContent=d.address;$('pClosing').textContent=d.closing;$('previewPhoto').style.display=photoData?'block':'none';if(photoData)$('previewPhoto').src=photoData}
+function render(){let d=readForm();drawEditorPrice();$('preview').className='invite tem-'+d.template;$('pName1').textContent=d.name1||'Your Name';$('pName2').textContent=d.name2||'Guest Name';$('pEyebrow').textContent=d.eyebrow;$('pMessage').textContent=d.message;$('pDate').textContent=d.date;$('pTime').textContent=d.time;$('pVenue').textContent=d.venue;$('pAddress').textContent=d.address;$('pClosing').textContent=d.closing;$('previewPhoto').style.display=photoData?'block':'none';if(photoData)$('previewPhoto').src=photoData}
 function persist(){localStorage.setItem('weddingStudioProjects',JSON.stringify(projects));refreshList()}
 function refreshList(){let s=$('projectSelect');s.innerHTML='';Object.keys(projects).forEach(id=>{let op=document.createElement('option');op.value=id;op.textContent=projects[id].projectLabel||'Untitled';s.append(op)});if(current)s.value=current}
 function save(){if(!current)current='p'+Date.now();projects[current]=readForm();persist();toast('Draft saved on this device')}
@@ -272,12 +431,25 @@ async function payAndDownload(){
   if(!draft.name1.trim() || !draft.name2.trim() || !draft.date.trim() || !draft.venue.trim()){
     toast('Please add both names, date and venue first');return;
   }
+  if(draft.catalogTemplateId && !managedCatalog) {
+    toast('The catalog is unavailable. Reload and try again.');
+    return;
+  }
+  if(draft.catalogTemplateId && !managedTemplate(draft.catalogTemplateId)) {
+    toast('This template is no longer available.');
+    return;
+  }
+  if(managedTemplate(draft.catalogTemplateId)?.free) {
+    saveInvitationFile(draft);
+    toast('Invitation downloaded');
+    return;
+  }
   btn.disabled=true;btn.textContent='Connecting to secure checkout…';
   try{
     // Server creates the Razorpay order. Never place secret keys in this HTML file.
     const orderRes=await fetch('/api/create-order',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({product:'invitation-download',amount:19900,currency:'INR',projectLabel:draft.projectLabel||'Invitation'})
+      body:JSON.stringify({product:'invitation-download',templateId:draft.catalogTemplateId,currency:'INR',projectLabel:draft.projectLabel||'Invitation'})
     });
     if(!orderRes.ok) throw new Error('Secure payment is not configured yet. Please try again later.');
     const order=await orderRes.json();
@@ -298,12 +470,12 @@ async function payAndDownload(){
             body:JSON.stringify({
               razorpay_order_id:response.razorpay_order_id,
               razorpay_payment_id:response.razorpay_payment_id,
-              razorpay_signature:response.razorpay_signature
+              razorpay_signature:response.razorpay_signature,templateId:draft.catalogTemplateId
             })
           });
           const verification=await verifyRes.json();
           if(!verifyRes.ok || verification.verified!==true) throw new Error('Payment could not be verified. Download remains locked.');
-          const currentDraft=readForm(), blob=new Blob([exportHTML(currentDraft)],{type:'text/html'});
+          const currentDraft=draft, blob=new Blob([exportHTML(currentDraft)],{type:'text/html'});
           const url=URL.createObjectURL(blob),a=document.createElement('a');
           a.href=url;a.download=(currentDraft.projectLabel||'epic-invites').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.html';
           document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
@@ -315,13 +487,20 @@ async function payAndDownload(){
     });
     checkout.open();
   }catch(err){alert(err.message||'Secure checkout is not available yet.')}
-  finally{btn.disabled=false;btn.textContent='Pay & Download'}
+  finally{btn.disabled=false;drawEditorPrice()}
 }
 $('downloadBtn').onclick=payAndDownload;
 
 try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}catch(e){projects={}}
 if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}
+if(!history.state || !history.state.page){history.replaceState({page:'homePage',category:'wedding'},'','#home');}
+else if(history.state.page==='collectionPage'){selectedCategory=history.state.category||'wedding';renderCollection(selectedCategory);page('collectionPage',false);}
+else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';page('editorPage',false);render();}
+else{page(history.state.page,false);}
 drawCategories();
+const designPreview = new URLSearchParams(location.search).get('draftTheme');
+if (['green','blue','floral','plum'].includes(designPreview)) { $('template').value=designPreview; openEditor(); }
+loadCatalog();
 </script>
 </body>
 </html>

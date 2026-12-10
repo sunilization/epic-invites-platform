@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { protect } from '../functions/lib/admin-auth.js';
+import { onRequestGet, onRequestPost, onRequestPut } from '../functions/api/admin/index.js';
+import { onRequestGet as storefront } from '../functions/api/catalog/index.js';
+import { serveMedia } from '../functions/lib/catalog-media.js';
+import { onRequestPost as createOrder } from '../functions/api/create-order.js';
+import { onRequestPost as verifyPayment } from '../functions/api/verify-payment.js';
+
+const migration = readFileSync(new URL('../migrations/0003_admin_catalog.sql', import.meta.url), 'utf8');
+
+function localDatabase() {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec(migration);
+  sql.exec(migration);
+  return {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      let params = [];
+      return {
+        bind(...values) { params = values; return this; },
+        all() { return { results: statement.all(...params) }; },
+        first() { return statement.get(...params); },
+        run() { return { meta: { changes: statement.run(...params).changes } }; },
+        execute() { return /^SELECT/i.test(query) ? this.all() : this.run(); },
+      };
+    },
+    async batch(statements) {
+      sql.exec('BEGIN');
+      try {
+        const results = statements.map(statement => statement.execute());
+        sql.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sql.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  };
+}
+
+test('Access signature, audience, expiration, email allowlist and mutation origin', async () => {
+  const env = {
+    ACCESS_TEAM_DOMAIN: 'test-team.cloudflareaccess.com', ACCESS_AUD: 'test-audience', ADMIN_ORIGIN: 'https://admin.example.test',
+  };
+  const keys = await crypto.subtle.generateKey(
+    { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+    true, ['sign', 'verify'],
+  );
+  const jwk = await crypto.subtle.exportKey('jwk', keys.publicKey);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    assert.equal(url, 'https://test-team.cloudflareaccess.com/cdn-cgi/access/certs');
+    return Response.json({ keys: [{ ...jwk, kid: 'test-key' }] });
+  };
+  try {
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    async function jwt(overrides = {}) {
+      const message = encode({ alg: 'RS256', kid: 'test-key' }) + '.' + encode({
+        iss: 'https://test-team.cloudflareaccess.com', aud: ['test-audience'], iat: now, exp: now + 60,
+        email: 'epicinvites.in@gmail.com', ...overrides,
+      });
+      const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, Buffer.from(message));
+      return message + '.' + Buffer.from(signature).toString('base64url');
+    }
+    async function check(token, expected, options = {}) {
+      const { method = 'GET', origin, url = env.ADMIN_ORIGIN, config = env } = options;
+      const headers = new Headers();
+      if (token) headers.set('Cf-Access-Jwt-Assertion', token);
+      if (origin) {
+        headers.set('Origin', origin);
+        headers.set('X-Epic-Admin', '1');
+      }
+      const data = {};
+      const response = await protect({
+        request: new Request(url + '/api/admin', { method, headers }), env: config, data,
+        next: () => Response.json({ email: data.admin }),
+      });
+      assert.equal(response.status, expected);
+      if (expected === 200) assert.equal((await response.json()).email, 'epicinvites.in@gmail.com');
+    }
+    const signed = await jwt();
+    await check(undefined, 401);
+    await check(undefined, 503, { config: {} });
+    await check(signed, 200);
+    await check(signed, 403, { url: 'https://alternate.example.test' });
+    await check(signed, 403, { method: 'POST', origin: 'https://other.example.test' });
+    await check(signed, 200, { method: 'POST', origin: env.ADMIN_ORIGIN });
+    await check(signed.replace(/\.[^.]+$/, '.AAAA'), 401);
+    await check(await jwt({ email: 'other@example.test' }), 403);
+    await check(await jwt({ exp: now - 1 }), 401);
+    await check(await jwt({ aud: ['wrong-app'] }), 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('seed, drafts, publish, uploads, archive, restore, category, settings and audit', async () => {
+  const objects = new Map();
+  const env = {
+    CATALOG_DB: localDatabase(),
+    CATALOG_MEDIA: {
+      async put(key, bytes, { httpMetadata }) { objects.set(key, { bytes, httpMetadata }); },
+      async delete(key) { objects.delete(key); },
+      async get(key) {
+        const object = objects.get(key);
+        if (object) return { body: object.bytes, text: () => new TextDecoder().decode(object.bytes), httpMetadata: object.httpMetadata };
+      },
+    },
+  };
+  const url = 'https://admin.example.test/api/admin';
+  const data = { admin: 'epicinvites.in@gmail.com' };
+  const post = input => onRequestPost({
+    env, data, request: new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
+  });
+  const upload = (id, revision, type, contentType, body) => onRequestPut({
+    env, data, request: new Request(url + '?' + new URLSearchParams({ id, revision, type }), {
+      method: 'PUT', headers: { 'Content-Type': contentType }, body,
+    }),
+  });
+  const admin = async () => (await onRequestGet({ env, data })).json();
+  const publicCatalog = async () => (await storefront({ env })).json();
+  const seed = await publicCatalog();
+  assert.equal(seed.templates.length, 20);
+  assert.equal(seed.categories.length, 6);
+  assert.equal((await admin()).orders, null);
+  const details = { name: 'Garden', category: 'wedding', description: 'A spring invitation', free: true, featured: true, price: 0, discount: null, position: 0 };
+  assert.equal((await post({ action: 'create', ...details, category: 'missing' })).status, 400);
+  const created = await post({ action: 'create', ...details });
+  assert.equal(created.status, 201);
+  const { id } = await created.json();
+  assert.equal((await post({ action: 'create', ...details, name: 'GARDEN' })).status, 409);
+  assert.equal((await publicCatalog()).templates.some(row => row.id === id), false);
+  assert.equal((await upload(id, 1, 'thumbnail', 'image/svg+xml', '<svg/>')).status, 415);
+  assert.equal((await upload(id, 1, 'html', 'text/html', 'x'.repeat(2 * 1024 * 1024 + 1))).status, 413);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2JkAAAAASUVORK5CYII=', 'base64');
+  assert.equal((await upload(id, 1, 'thumbnail', 'image/png', png)).status, 200);
+  const html = '<!doctype html><html><h1>Spring garden</h1></html>';
+  assert.equal((await upload(id, 2, 'html', 'text/html', html)).status, 200);
+  const readMedia = (type, preview = false) => serveMedia({
+    env, params: { id, type }, request: new Request(url + '?download'),
+  }, preview);
+  assert.equal((await readMedia('html')).status, 404);
+  const preview = await readMedia('html', true);
+  assert.equal(preview.status, 200);
+  assert.match(preview.headers.get('content-security-policy'), /^sandbox;/);
+  assert.match(await preview.text(), /sandbox srcdoc="&lt;!doctype html/);
+  assert.equal((await post({ action: 'publish', id, revision: 3 })).status, 200);
+  let publicRecord = (await publicCatalog()).templates.find(row => row.id === id).published;
+  assert.equal(publicRecord.thumbnail, true);
+  assert.equal(publicRecord.html, undefined);
+  assert.equal((await readMedia('thumbnail')).headers.get('content-type'), 'image/png');
+  assert.match((await readMedia('html')).headers.get('content-disposition'), /attachment/);
+  assert.equal((await post({ action: 'save', id, revision: 3, ...details })).status, 409);
+  assert.equal((await post({ action: 'save', id, revision: 4, ...details, name: 'Rose garden', free: false, price: 24900, discount: 19900 })).status, 200);
+  assert.equal((await publicCatalog()).templates.find(row => row.id === id).published.name, 'Garden');
+  assert.equal((await post({ action: 'publish', id, revision: 5 })).status, 200);
+  publicRecord = (await publicCatalog()).templates.find(row => row.id === id).published;
+  assert.equal(publicRecord.name, 'Rose garden');
+  assert.equal(publicRecord.discount, 19900);
+  assert.equal((await readMedia('html')).status, 403);
+  assert.equal((await post({ action: 'unpublish', id, revision: 6 })).status, 200);
+  assert.equal((await publicCatalog()).templates.some(row => row.id === id), false);
+  assert.equal((await post({ action: 'archive', id, revision: 7 })).status, 200);
+  assert.equal((await post({ action: 'restore', id, revision: 8 })).status, 200);
+  assert.equal((await post({ action: 'duplicate', id })).status, 201);
+  assert.equal((await post({ action: 'category', name: 'Wedding', description: '' })).status, 409);
+  assert.equal((await post({ action: 'category', name: 'Anniversary', description: 'Mark the occasion' })).status, 200);
+  assert.equal((await post({ action: 'settings', revision: 1, heading: 'A new heading', subheading: '', contactEmail: '', whatsapp: '', announcement: 'New', offer: '' })).status, 200);
+  const persisted = await admin();
+  assert.equal(persisted.templates.find(row => row.id === id).draft.name, 'Rose garden');
+  assert.equal(persisted.templates.find(row => row.id === id).archived, false);
+  assert.equal(persisted.audit.length, 12);
+  assert.equal((await publicCatalog()).settings.heading, 'A new heading');
+  assert.equal((await storefront({ env: {} })).status, 503);
+});
+
+test('admin mutation rate limit resets for the next minute', async context => {
+  const env = { CATALOG_DB: localDatabase() };
+  const data = { admin: 'epicinvites.in@gmail.com' };
+  const threshold = 600000;
+  const time = context.mock.method(Date, 'now', () => threshold);
+  const post = () => onRequestPost({
+    env, data,
+    request: new Request('https://admin.example.test/api/admin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }),
+  });
+  for (let attempt = 0; attempt < 30; attempt++) assert.equal((await post()).status, 400);
+  assert.equal((await post()).status, 429);
+  time.mock.mockImplementation(() => threshold + 60000);
+  assert.equal((await post()).status, 400);
+});
+
+test('checkout uses the published server price and pins it to the order', async context => {
+  const db = localDatabase();
+  const env = { CATALOG_DB: db, RAZORPAY_KEY_ID: 'test-key', RAZORPAY_KEY_SECRET: 'test-secret' };
+  const templateId = 'wedding-1';
+  const setPrice = price => db.prepare(
+    "UPDATE epic_templates SET published=json_set(published, '$.price', ?) WHERE id=?"
+  ).bind(price, templateId).run();
+  setPrice(24900);
+  const orderId = 'order_test';
+  const paymentId = 'pay_test';
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.endsWith('/orders')) {
+      assert.equal(JSON.parse(options.body).amount, 24900);
+      return Response.json({ id: orderId, amount: 24900, currency: 'INR' });
+    }
+    assert.equal(url, 'https://api.razorpay.com/v1/payments/' + paymentId);
+    return Response.json({ order_id: orderId, amount: 24900, currency: 'INR', status: 'captured' });
+  });
+  const request = (path, body) => new Request('https://shop.example.test/api/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const created = await createOrder({ env, request: request('create-order', { templateId, amount: 1 }) });
+  assert.equal(created.status, 200);
+  const order = await created.json();
+  assert.equal(order.amount, 24900);
+  setPrice(29900);
+  const receipt = {
+    razorpay_order_id: orderId, razorpay_payment_id: paymentId,
+    razorpay_signature: createHmac('sha256', env.RAZORPAY_KEY_SECRET).update(orderId + '|' + paymentId).digest('hex'),
+  };
+  assert.equal((await verifyPayment({ env, request: request('verify-payment', { ...receipt, templateId }) })).status, 200);
+  assert.equal((await verifyPayment({ env, request: request('verify-payment', { ...receipt, templateId: 'wedding-2' }) })).status, 400);
+});

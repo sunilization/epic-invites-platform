@@ -1,0 +1,29 @@
+import { frameDocument, json, validId } from './catalog.js';
+
+export async function serveMedia(context, admin = false) {
+  const { env, params } = context;
+  const { id, type } = params;
+  if (!validId(id) || !['thumbnail', 'html'].includes(type)) return json({ error: 'Media not found.' }, 404);
+  if (!env.CATALOG_DB || !env.CATALOG_MEDIA) return json({ error: 'Media storage is not configured.' }, 503);
+  const row = await env.CATALOG_DB.prepare(admin ?
+    'SELECT draft AS record FROM epic_templates WHERE id=?' :
+    'SELECT published AS record FROM epic_templates WHERE id=? AND archived=0').bind(id).first();
+  const record = row?.record && JSON.parse(row.record);
+  if (!record?.[type]) return json({ error: 'Media not found.' }, 404);
+  const asset = await env.CATALOG_MEDIA.get(record[type]);
+  if (!asset) return json({ error: 'Media not found.' }, 404);
+  if (!admin && type === 'html' && !record.free) return json({ error: 'Paid checkout is not configured for this invitation.' }, 403);
+  if (type === 'html') {
+    return new Response(frameDocument(await asset.text()), { headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-src about:; base-uri 'none'; form-action 'none'",
+      ...(new URL(context.request.url).searchParams.has('download') ? { 'Content-Disposition': 'attachment; filename="invitation.html"' } : {}),
+    } });
+  }
+  return new Response(asset.body, { headers: {
+    'Content-Type': asset.httpMetadata.contentType, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+  } });
+}
