@@ -65,7 +65,7 @@ button{border:0;border-radius:8px;padding:9px 12px;font-weight:650;cursor:pointe
 <div class="actions">
 <button class="primary" id="refresh">Update live preview</button>
 <button class="gold" id="customerPreview">Customer Preview</button>
-<button class="gold" id="download">Export / Publish HTML</button>
+<button class="gold" id="download" disabled>Export / Publish HTML</button>
 <button class="soft" id="save">Download Draft Backup</button>
 <button class="soft" id="loadDraft">Load Draft Backup</button><input id="draftFile" type="file" accept=".json,application/json" hidden>
 </div>
@@ -134,7 +134,7 @@ function renderPhotos(){
  <button class="danger" data-slide-delete="${i}">Delete</button></div></div>
  <label>Slide title</label><input data-title="${i}" value="${esc(sl.title)}" placeholder="Slide title">
  <label>Slide text</label><textarea data-subtitle="${i}" placeholder="Short description">${esc(sl.subtitle)}</textarea>
- ${sl.photo?`<img src="${sl.photo}" alt="Slide ${i+1} photo">`:'<div class="muted" style="padding:12px">No image selected</div>'}
+ ${sl.photo?`<img src="${esc(sl.photo)}" alt="Slide ${i+1} photo">`:'<div class="muted" style="padding:12px">No image selected</div>'}
  <label>Upload / replace image</label><input type="file" accept="image/*" data-photo="${i}">
  <div class="sliders">
   <div><label>Zoom <span id="zv${i}">${sl.tune.zoom.toFixed(1)}×</span></label><input type="range" min="1" max="3" step=".05" value="${sl.tune.zoom}" data-zoom="${i}"></div>
@@ -180,7 +180,8 @@ function getConfig(){
 }
 function buildHTML(){
  let html=template, cfg=getConfig();
- html=html.replace(/\/\*CFG\*\/var C=.*?;\/\*END\*\//s,'/*CFG*/var C='+JSON.stringify(cfg)+';/*END*/');
+ html=html.replace(/\/\*CFG\*\/var C=.*?;\/\*END\*\//s,()=> '/*CFG*/var C='+JSON.stringify(cfg).replaceAll('<', '\\u003c')+';/*END*/');
+ if(/[\u0c00-\u0c7f]/u.test(cfg.groom + cfg.bride + cfg.vn + cfg.cl)) html=html.replace('<html lang="en">','<html lang="te">');
  // When the customer uploads a song, disable the template's built-in generated instrumental.
  if(songData){
   html=html.replace('/* music: soft generated instrumental */','window.__epicCustomSongMode=true; /* music: soft generated instrumental */');
@@ -188,12 +189,16 @@ function buildHTML(){
  }
  // Disable the template's delayed typewriter append; the editor owns live name updates.
  html=html.replace("typeName($('#gn'),C.groom);setTimeout(function(){typeName($('#bn'),C.bride)},C.groom.length*140+500);", "document.getElementById('gn').textContent=C.groom;document.getElementById('bn').textContent=C.bride;");
- let style='<style id="epic-editor-overrides">'+sections.map(s=>s.on?'':`#${s.id}{display:none!important}`).join('')+
- sections.filter(s=>s.on).map((s,i)=>`#${s.id}{order:${i}}`).join('')+
+ const orderedSections=sections.filter(section=>sectionNames.some(([id])=>id===section.id));
+ const hidden=sectionNames.filter(([id])=>!orderedSections.some(section=>section.id===id&&section.on));
+ const defaultOrder=sectionNames.filter(([id])=>orderedSections.some(section=>section.id===id)).map(([id])=>id);
+ const reordered=orderedSections.some((section,index)=>section.id!==defaultOrder[index]);
+ let style='<style id="epic-editor-overrides">'+hidden.map(([id])=>`#${id}{display:none!important}`).join('')+
+ (reordered?'main{display:flex;flex-direction:column}'+orderedSections.map((section,index)=>`#${section.id}{order:${index}}`).join(''):'')+
  storySlides.map((sl,i)=>`.car#car2 .it:nth-child(${i+1}) .ph img{object-fit:cover;transform:scale(${sl.tune.zoom});object-position:${sl.tune.x}% ${sl.tune.y}%}`).join('')+'</style>';
  html=html.replace('</head>',style+'</head>');
  if(songData){
- const audio=`<audio id="epicCustomSong" src="${songData}" preload="auto" loop></audio><script>(function(){var a=document.getElementById('epicCustomSong'),b=document.getElementById('mus');if(!a||!b)return;a.volume=${+$('volume').value};b.onclick=function(e){e.preventDefault();e.stopImmediatePropagation();if(a.paused){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){b.textContent='♫'})}else{a.pause();b.textContent='♫'}};document.getElementById('cover').addEventListener('click',function(){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){})},{once:true});})();<\/script>`;
+ const audio=`<audio id="epicCustomSong" src="${esc(songData)}" preload="auto" loop></audio><script>(function(){var a=document.getElementById('epicCustomSong'),b=document.getElementById('mus');if(!a||!b)return;a.volume=${+$('volume').value};b.onclick=function(e){e.preventDefault();e.stopImmediatePropagation();if(a.paused){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){b.textContent='♫'})}else{a.pause();b.textContent='♫'}};document.getElementById('cover').addEventListener('click',function(){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){})},{once:true});})();<\/script>`;
  html=html.replace('</body>',audio+'</body>');
  }
  const bridge = `<script>
@@ -255,13 +260,16 @@ $('draftFile').onchange=async()=>{let file=$('draftFile').files[0];if(!file)retu
  }catch(e){setStatus('Could not load this draft backup: '+e.message);}};
 $('customerPreview').onclick=()=>{let blob=new Blob([buildHTML()],{type:'text/html'}),url=URL.createObjectURL(blob),w=window.open(url,'_blank');if(!w){setStatus('Pop-up blocked. Allow pop-ups for localhost and try again.');return;}setStatus('Customer preview opened in a new tab.');};
 async function init(){
- template=await (await fetch('templates/12134.html')).text();
+ const response = await fetch('templates/12134.html');
+ if (!response.ok) throw new Error('Template request failed.');
+ template = await response.text();
+ if (!template.includes('/*CFG*/')) throw new Error('Template response is invalid.');
  let m=template.match(/\/\*CFG\*\/var C=(.*?);\/\*END\*\//s),c=m?JSON.parse(m[1]):{};
  for(let id of ['groom','bride','gp','bp','cl','vn','va','maps','rc'])$(id).value=c[id]||'';
  $('date').value=(c.date||'2027-02-21T07:42:00+05:30').slice(0,16);
  window.defaultFuncs=c.funcs||[];functionCards=JSON.parse(JSON.stringify(c.funcs||[]));
  storySlides=(c.story||[]).map((x,i)=>({title:x[0]||'',subtitle:x[1]||'',photo:(c.photos||[])[i]||'',tune:{zoom:1,x:50,y:50}}));
- renderSections();renderFunctions();renderPhotos();updatePreview(true);setStatus('Template loaded. Edit any field to update preview.');
+ renderSections();renderFunctions();renderPhotos();updatePreview(true);$('download').disabled=false;setStatus('Template loaded. Edit any field to update preview.');
 }
 init().catch(e=>{setStatus('Could not load template. Open this folder using a local web server, not by double-clicking editor.html.');console.error(e);});
 </script></body></html>

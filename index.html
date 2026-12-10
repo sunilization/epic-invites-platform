@@ -179,7 +179,7 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
         <div class="payment-price">₹199 <span>one-time</span></div>
         <p>Personalise your design, preview it and unlock your downloadable invitation after secure payment.</p>
         <div class="payment-safe">🔒 Secure checkout · Download after verified payment</div>
-        <div class="note" style="margin-top:8px">Payment activation requires the server-side Razorpay setup.</div>
+        <div class="note" style="margin-top:8px">Paid checkout is currently unavailable. You can save your draft and return later.</div>
       </div>
 
       <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Download</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
@@ -278,20 +278,15 @@ function managedTemplate(id) {
 function priceLabel(amount) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(amount / 100);
 }
-function saveInvitationFile(draft) {
-  const url = URL.createObjectURL(new Blob([exportHTML(draft)], { type: 'text/html' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'epic-invite.html';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
 function drawEditorPrice() {
   const item = managedTemplate(templateId);
+  const canDownload = Boolean(item?.free && catalogAvailable);
   const price = document.querySelector('.payment-price');
   price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : '₹199 '));
   if (!item) catalogNode('span', 'one-time', price);
-  $('downloadBtn').textContent = item?.free ? 'Download HTML' : 'Pay & Download';
+  $('downloadBtn').textContent = canDownload ? 'Download HTML' : 'Checkout unavailable';
+  $('downloadBtn').disabled = !canDownload || exportPending;
+  $('template').disabled = Boolean(item);
   document.querySelector('.payment-safe').hidden = Boolean(item?.free);
   const paymentBox = $('paymentBox');
   paymentBox.querySelector('p').textContent = item?.free ?
@@ -386,17 +381,19 @@ function drawManagedTemplates(items, grid) {
   });
 }
 let catalogLoading = false;
+let catalogAvailable = false;
+let exportPending = false;
 let lastCatalogBody;
 async function loadCatalog() {
   if (catalogLoading) return;
   catalogLoading = true;
   try {
     const response = await fetch('/api/catalog', { cache: 'no-store' });
-    if (!response.ok) return;
+    if (!response.ok) throw new Error('Catalog unavailable');
     const body = await response.text();
-    if (body === lastCatalogBody) return;
+    if (body === lastCatalogBody) { catalogAvailable = true; return; }
     const catalog = JSON.parse(body);
-    if (!Array.isArray(catalog.categories) || !Array.isArray(catalog.templates) || !catalog.settings) return;
+    if (!Array.isArray(catalog.categories) || !Array.isArray(catalog.templates) || !catalog.settings) throw new Error('Catalog unavailable');
     managedCatalog = catalog;
     drawCategories();
     if (history.state?.page === 'collectionPage') renderManagedCollection(selectedCategory);
@@ -421,12 +418,16 @@ async function loadCatalog() {
       ribbon.querySelector('span').textContent = heritage.published.name.toUpperCase();
       ribbon.querySelector('a').setAttribute('aria-label', 'Open the free ' + heritage.published.name + ' invitation demo');
     }
-    drawEditorPrice();
+    catalogAvailable = true;
+    const selected = managedTemplate(templateId);
+    if (selected?.kind === 'classic') $('template').value = selected.theme;
+    render();
     lastCatalogBody = body;
   } catch {
-    // Keep the last rendered catalog, or the bundled storefront on first load.
+    catalogAvailable = false;
   } finally {
     catalogLoading = false;
+    drawEditorPrice();
   }
 }
 
@@ -434,7 +435,7 @@ const fields=['projectLabel','template','name1','name2','eyebrow','message','dat
 let projects={},current='',photoData='';
 function defaults(){return {projectLabel:'New Project',template:'green',name1:'Your Name',name2:'Guest Name',eyebrow:'Together with our families',message:'request the pleasure of your company as we celebrate our special occasion',date:'Date',time:'Time',venue:'Venue name',address:'Full venue address',closing:'With love, our families',photoData:''}}
 function readForm(){let o={};fields.forEach(k=>o[k]=$(k).value);o.photoData=photoData;o.catalogTemplateId=templateId;return o}
-function writeForm(o){templateId=o.catalogTemplateId||null;fields.forEach(k=>$(k).value=o[k]??'');photoData=o.photoData||'';render()}
+function writeForm(o){templateId=o.catalogTemplateId||null;fields.forEach(k=>$(k).value=o[k]??'');photoData=o.photoData||'';const item=managedTemplate(templateId);if(item?.kind==='classic')$('template').value=item.theme;render()}
 function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;setTimeout(()=>$('toast').style.opacity=0,1800)}
 function render(){let d=readForm();drawEditorPrice();$('preview').className='invite tem-'+d.template;$('pName1').textContent=d.name1||'Your Name';$('pName2').textContent=d.name2||'Guest Name';$('pEyebrow').textContent=d.eyebrow;$('pMessage').textContent=d.message;$('pDate').textContent=d.date;$('pTime').textContent=d.time;$('pVenue').textContent=d.venue;$('pAddress').textContent=d.address;$('pClosing').textContent=d.closing;$('previewPhoto').style.display=photoData?'block':'none';if(photoData)$('previewPhoto').src=photoData}
 function persist(){localStorage.setItem('weddingStudioProjects',JSON.stringify(projects));refreshList()}
@@ -442,77 +443,43 @@ function refreshList(){let s=$('projectSelect');s.innerHTML='';Object.keys(proje
 function save(){if(!current)current='p'+Date.now();projects[current]=readForm();persist();toast('Draft saved on this device')}
 function load(id){current=id;writeForm(projects[id]||defaults());refreshList()}
 function newProject(){current='p'+Date.now();writeForm(defaults());$('projectLabel').value='New Project';refreshList();$('projectSelect').value=current}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function exportHTML(d){const theme=d.template||'green';const photo=d.photoData?`<img src="${d.photoData}" style="width:120px;height:120px;object-fit:cover;border-radius:50%;margin:15px auto;display:block">`:'';return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(d.name1)} — Invitation</title><style>*{box-sizing:border-box}body{margin:0;background:#3b0718;font-family:Georgia,serif;color:#5b263b}.card{min-height:100vh;display:grid;place-items:center;padding:25px}.inner{width:min(600px,100%);text-align:center;padding:45px 25px;background:#f8efe4;border:10px double #b68c50}.eyebrow{letter-spacing:4px;text-transform:uppercase;font:10px Arial;color:#9b7040}.names{font-size:clamp(42px,8vw,72px);line-height:1.05;margin:25px 0}.amp{color:#b58a48}.rule{height:1px;width:80px;background:#b58a48;margin:22px auto}.date{font-size:23px;color:#784454;margin:18px}.details{border:1px solid #d4c09e;padding:16px;margin-top:25px;font:13px/1.8 Arial}.message{font:16px/1.6 Arial;color:#765d5e}</style><main class="card"><div class="inner"><div class="eyebrow">${esc(d.eyebrow)}</div>${photo}<div class="names">${esc(d.name1)}<br><i class="amp">&amp;</i><br>${esc(d.name2)}</div><div class="rule"></div><p class="message">${esc(d.message)}</p><div class="date">${esc(d.date)}</div><div>${esc(d.time)}</div><div class="details"><b>${esc(d.venue)}</b><br>${esc(d.address).replace(/\\n/g,'<br>')}</div><div class="rule"></div><p>${esc(d.closing)}</p></div></main></html>`}
 fields.forEach(k=>$(k).addEventListener('input',render));
 $('photo').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{photoData=r.result;render()};r.readAsDataURL(f)});
 $('saveBtn').onclick=save;$('previewBtn').onclick=()=>{render();toast('Preview refreshed')};$('newBtn').onclick=newProject;$('projectSelect').onchange=e=>{if(e.target.value)load(e.target.value)};
 $('deleteBtn').onclick=()=>{if(!current||!projects[current])return toast('No saved project selected');delete projects[current];current='';persist();newProject();toast('Draft deleted')};
 
-async function payAndDownload(){
-  const btn=$('downloadBtn'), draft=readForm();
-  if(!draft.name1.trim() || !draft.name2.trim() || !draft.date.trim() || !draft.venue.trim()){
-    toast('Please add both names, date and venue first');return;
-  }
-  if(draft.catalogTemplateId && !managedCatalog) {
-    toast('The catalog is unavailable. Reload and try again.');
+async function downloadFreeInvitation() {
+  const draft = readForm();
+  if (exportPending || !catalogAvailable || !managedTemplate(draft.catalogTemplateId)?.free) return;
+  if (!draft.name1.trim() || !draft.name2.trim() || !draft.date.trim() || !draft.venue.trim()) {
+    toast('Please add both names, date and venue first');
     return;
   }
-  if(draft.catalogTemplateId && !managedTemplate(draft.catalogTemplateId)) {
-    toast('This template is no longer available.');
-    return;
-  }
-  if(managedTemplate(draft.catalogTemplateId)?.free) {
-    saveInvitationFile(draft);
-    toast('Invitation downloaded');
-    return;
-  }
-  btn.disabled=true;btn.textContent='Connecting to secure checkout…';
-  try{
-    // Server creates the Razorpay order. Never place secret keys in this HTML file.
-    const orderRes=await fetch('/api/create-order',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({product:'invitation-download',templateId:draft.catalogTemplateId,currency:'INR',projectLabel:draft.projectLabel||'Invitation'})
+
+  exportPending = true;
+  drawEditorPrice();
+  try {
+    const response = await fetch('/api/free-export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(draft),
     });
-    if(!orderRes.ok) throw new Error('Secure payment is not configured yet. Please try again later.');
-    const order=await orderRes.json();
-    if(!order.key_id || !order.order_id || !order.amount) throw new Error('Payment server returned incomplete order details.');
-    if(!window.Razorpay){
-      await new Promise((resolve,reject)=>{
-        const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';
-        s.onload=resolve;s.onerror=()=>reject(new Error('Could not load secure checkout.'));document.head.appendChild(s);
-      });
-    }
-    const checkout=new Razorpay({
-      key:order.key_id,order_id:order.order_id,amount:order.amount,currency:order.currency||'INR',
-      name:'EPIC INVITES',description:'Invitation design download',
-      handler:async function(response){
-        try{
-          const verifyRes=await fetch('/api/verify-payment',{
-            method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({
-              razorpay_order_id:response.razorpay_order_id,
-              razorpay_payment_id:response.razorpay_payment_id,
-              razorpay_signature:response.razorpay_signature,templateId:draft.catalogTemplateId
-            })
-          });
-          const verification=await verifyRes.json();
-          if(!verifyRes.ok || verification.verified!==true) throw new Error('Payment could not be verified. Download remains locked.');
-          const currentDraft=draft, blob=new Blob([exportHTML(currentDraft)],{type:'text/html'});
-          const url=URL.createObjectURL(blob),a=document.createElement('a');
-          a.href=url;a.download=(currentDraft.projectLabel||'epic-invites').toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.html';
-          document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
-          toast('Payment verified — invitation downloaded!');
-        }catch(err){alert(err.message||'Payment verification failed. Please contact support with your payment ID.')}
-      },
-      modal:{ondismiss:function(){toast('Checkout closed. Your draft is still saved.')}},
-      theme:{color:'#d4af62'}
-    });
-    checkout.open();
-  }catch(err){alert(err.message||'Secure checkout is not available yet.')}
-  finally{btn.disabled=false;drawEditorPrice()}
+    if (response.status === 503) throw new Error('Downloads are temporarily unavailable. Your draft is still here.');
+    if (!response.ok) throw new Error('This download is unavailable. Refresh the catalog and try again.');
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'epic-invite.html';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  } catch (error) {
+    toast(error instanceof TypeError ? 'Check your connection and try the download again.' : error.message);
+  } finally {
+    exportPending = false;
+    drawEditorPrice();
+  }
 }
-$('downloadBtn').onclick=payAndDownload;
+$('downloadBtn').onclick = downloadFreeInvitation;
 
 try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}catch(e){projects={}}
 if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -9,6 +9,9 @@ import { onRequestGet as storefront } from '../functions/api/catalog/index.js';
 import { serveMedia } from '../functions/lib/catalog-media.js';
 import { onRequestPost as createOrder } from '../functions/api/create-order.js';
 import { onRequestPost as verifyPayment } from '../functions/api/verify-payment.js';
+import { onRequestPost as freeExport } from '../functions/api/free-export.js';
+import { onRequestPost as paidDownload } from '../functions/api/paid-download.js';
+import { onRequestPost as paymentWebhook } from '../functions/api/payment-webhook.js';
 
 const migration = readFileSync(new URL('../migrations/0003_admin_catalog.sql', import.meta.url), 'utf8');
 
@@ -16,6 +19,7 @@ function localDatabase() {
   const sql = new DatabaseSync(':memory:');
   sql.exec(migration);
   sql.exec(migration);
+  sql.exec(readFileSync(new URL('../migrations/0004_checkout.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
       const statement = sql.prepare(query);
@@ -201,36 +205,92 @@ test('admin mutation rate limit resets for the next minute', async context => {
   assert.equal((await post()).status, 400);
 });
 
-test('checkout uses the published server price and pins it to the order', async context => {
+const sampleDraft = { name1: 'కృష్ణ', name2: 'లీల', date: '2027-02-16', venue: 'హైదరాబాద్' };
+
+function shopPost(path, body, origin = 'https://shop.example.test') {
+  return new Request('https://shop.example.test/api/' + path, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
+test('disabled checkout and live keys fail closed on every payment endpoint', async () => {
+  for (const route of [createOrder, verifyPayment, paidDownload, paymentWebhook]) {
+    for (const env of [{}, { EPIC_CHECKOUT_MODE: 'test', RAZORPAY_KEY_ID: 'rzp_live_unusable' }]) {
+      assert.equal((await route({ env, request: shopPost('payments', {}) })).status, 503);
+    }
+  }
+});
+
+test('classic free export requires a published free item and preserves Telugu', async () => {
   const db = localDatabase();
-  const env = { CATALOG_DB: db, RAZORPAY_KEY_ID: 'test-key', RAZORPAY_KEY_SECRET: 'test-secret' };
+  const env = { CATALOG_DB: db };
+  const exportDraft = () => freeExport({ env, request: shopPost('free-export', {
+    ...sampleDraft, catalogTemplateId: 'wedding-1',
+  }) });
+  assert.equal((await exportDraft()).status, 403);
+  await db.prepare("UPDATE epic_templates SET published=json_set(published, '$.free', json('true')) WHERE id='wedding-1'").run();
+  const result = await exportDraft();
+  assert.equal(result.status, 200);
+  assert.match(await result.text(), /lang="te".*కృష్ణ.*హైదరాబాద్/s);
+  await db.prepare("UPDATE epic_templates SET archived=1 WHERE id='wedding-1'").run();
+  assert.equal((await exportDraft()).status, 404);
+});
+
+test('checkout prices and reserves one provider order, and rejects unverified fulfillment', async context => {
+  const db = localDatabase();
+  const objects = new Map();
+  const env = {
+    EPIC_CHECKOUT_MODE: 'test', CATALOG_DB: db, CATALOG_MEDIA: {
+      put: async (key, source) => objects.set(key, source),
+      get: async () => assert.fail('An unverified payment must never read the artifact'),
+    },
+    RAZORPAY_KEY_ID: 'rzp_test_fixture', RAZORPAY_KEY_SECRET: 'fixture', RAZORPAY_WEBHOOK_SECRET: 'webhook-fixture',
+  };
   const templateId = 'wedding-1';
   const setPrice = price => db.prepare(
     "UPDATE epic_templates SET published=json_set(published, '$.price', ?) WHERE id=?"
   ).bind(price, templateId).run();
-  setPrice(24900);
-  const orderId = 'order_test';
-  const paymentId = 'pay_test';
+
+  await setPrice(24900);
+  let providerOrders = 0;
   context.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (url.endsWith('/orders')) {
-      assert.equal(JSON.parse(options.body).amount, 24900);
-      return Response.json({ id: orderId, amount: 24900, currency: 'INR' });
-    }
-    assert.equal(url, 'https://api.razorpay.com/v1/payments/' + paymentId);
-    return Response.json({ order_id: orderId, amount: 24900, currency: 'INR', status: 'captured' });
+    assert.equal(url, 'https://api.razorpay.com/v1/orders');
+    providerOrders++;
+    assert.equal(JSON.parse(options.body).amount, 24900);
+    return Response.json({ id: 'order_fixture', amount: 24900, currency: 'INR' });
   });
-  const request = (path, body) => new Request('https://shop.example.test/api/' + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const attemptToken = randomBytes(32).toString('hex');
+  const input = { templateId, attemptToken, confirmedAmount: 24900, draft: sampleDraft };
+  const create = (value, origin) => createOrder({ env, request: shopPost('create-order', value, origin) });
+  assert.equal((await create(input, 'https://external.example')).status, 403);
+  const stale = await create({ ...input, confirmedAmount: 1 });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).amount, 24900);
+  const [first, second] = await Promise.all([create(input), create(input)]);
+  assert.ok([first.status, second.status].includes(200));
+  assert.equal(providerOrders, 1);
+  assert.equal(objects.size, 1);
+
+  await setPrice(29900);
+  const replay = await create(input);
+  assert.equal((await replay.json()).amount, 24900);
+  assert.equal(providerOrders, 1);
+  assert.equal((await create({ ...input, templateId: 'wedding-2' })).status, 409);
+
+  assert.equal((await paidDownload({ env, request: shopPost('paid-download', { attemptToken }) })).status, 403);
+  assert.equal((await verifyPayment({ env, request: shopPost('verify-payment', {
+    attemptToken, razorpay_order_id: 'order_fixture', razorpay_payment_id: 'pay_fixture', razorpay_signature: 'invalid',
+  }) })).status, 400);
+  assert.equal((await paymentWebhook({ env, request: shopPost('payment-webhook', { event: 'payment.captured' }) })).status, 400);
+  const body = JSON.stringify({ event: 'payment.failed' });
+  const signed = () => new Request('https://shop.example.test/api/payment-webhook', {
+    method: 'POST', body, headers: {
+      'X-Razorpay-Signature': createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex'),
+      'x-razorpay-event-id': 'failed_fixture',
+    },
   });
-  const created = await createOrder({ env, request: request('create-order', { templateId, amount: 1 }) });
-  assert.equal(created.status, 200);
-  const order = await created.json();
-  assert.equal(order.amount, 24900);
-  setPrice(29900);
-  const receipt = {
-    razorpay_order_id: orderId, razorpay_payment_id: paymentId,
-    razorpay_signature: createHmac('sha256', env.RAZORPAY_KEY_SECRET).update(orderId + '|' + paymentId).digest('hex'),
-  };
-  assert.equal((await verifyPayment({ env, request: request('verify-payment', { ...receipt, templateId }) })).status, 200);
-  assert.equal((await verifyPayment({ env, request: request('verify-payment', { ...receipt, templateId: 'wedding-2' }) })).status, 400);
+  assert.equal((await paymentWebhook({ env, request: signed() })).status, 200);
+  assert.equal((await paymentWebhook({ env, request: signed() })).status, 200);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM epic_checkout_webhooks').first()).count, 1);
+  assert.equal((await paidDownload({ env, request: shopPost('paid-download', { attemptToken }) })).status, 403);
 });

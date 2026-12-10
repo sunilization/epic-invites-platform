@@ -151,6 +151,8 @@ try {
     await shopper.setViewportSize({ width, height: 900 });
     const cards = shopper.locator('#categoryGrid .category-card');
     assert.equal(await cards.count(), categories.length);
+    assert.equal(await shopper.locator('.hero-art').evaluate(node=>getComputedStyle(node).perspective),'1100px');
+    assert.equal(await shopper.locator('.invite-card.front').evaluate(node=>getComputedStyle(node).animationName),'floatR');
     for (const [index, name] of categories.entries()) {
       const card = cards.nth(index);
       const link = card.getByRole('link', { name: 'Explore collection →' });
@@ -174,15 +176,55 @@ try {
   await shopper.getByRole('heading',{name:'Wedding collection'}).waitFor();
   await shopper.getByRole('button',{name:'View live demo'}).first().click();
   await shopper.getByRole('heading',{name:'Create your invitation'}).waitFor();
+  assert.equal(await shopper.getByRole('button',{name:'Checkout unavailable'}).isDisabled(),true);
+  assert.equal(await shopper.locator('#template').isDisabled(),true);
   await shopper.locator('#name1').fill('Aanya');
   await shopper.locator('#pName1').getByText('Aanya').count().catch(()=>0);
   assert.equal(await shopper.locator('#pName1').innerText(),'Aanya');
   await shopper.goto(origin+'/preview.html');
   await shopper.getByRole('link',{name:'Customize This Invitation'}).click();
   await shopper.frameLocator('#frame').locator('#cover').waitFor({state:'attached'});
+  await shopper.setViewportSize({width:390,height:844});
+  assert.ok(await shopper.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await shopper.locator('#groom').fill('కృష్ణ');
+  await shopper.locator('#bride').fill('లీల');
+  const frame = shopper.frameLocator('#frame');
+  await frame.locator('#gn').getByText('కృష్ణ',{exact:true}).waitFor({state:'attached'});
+  await shopper.locator('[data-photo="0"]').setInputFiles({
+    name:'photo.png', mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2JkAAAAASUVORK5CYII=','base64'),
+  });
+  await shopper.locator('[data-slide-card="0"] img').waitFor();
+  await shopper.locator('[data-zoom="0"]').fill('2');
+  await shopper.locator('[data-x="0"]').fill('80');
+  await shopper.locator('[data-down="0"]').click();
+  await shopper.getByText('Save the Date',{exact:true}).first().waitFor();
+  await shopper.locator('[data-toggle="0"]').click();
+  await shopper.locator('[data-del="2"]').click();
+  await shopper.getByRole('button',{name:'+ Add New Slide'}).click();
+  assert.equal(await shopper.locator('[data-slide-card]').count(),5);
+  await shopper.locator('[data-slide-up="4"]').click();
+  await shopper.locator('[data-slide-delete="4"]').click();
+  assert.equal(await shopper.locator('[data-slide-card]').count(),4);
+  await shopper.getByRole('button',{name:'Undo Delete'}).click();
+  await shopper.locator('#song').setInputFiles({
+    name:'sample.wav', mimeType:'audio/wav',
+    buffer:Buffer.from('UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA==','base64'),
+  });
+  await frame.locator('#epicCustomSong').waitFor({state:'attached'});
   const heritageExport = shopper.waitForEvent('download');
   await shopper.getByRole('button',{name:'Export / Publish HTML'}).click();
-  assert.equal((await heritageExport).suggestedFilename(),'epic-invites-custom-invitation.html');
+  const exported = await heritageExport;
+  assert.equal(exported.suggestedFilename(),'epic-invites-custom-invitation.html');
+  const exportedHtml = await readFile(await exported.path(),'utf8');
+  assert.match(exportedHtml, /<html lang="te">/);
+  assert.match(exportedHtml, /కృష్ణ.*లీల/);
+  assert.match(exportedHtml, /#std\{display:none!important\}/);
+  assert.match(exportedHtml, /#fest\{display:none!important\}/);
+  assert.match(exportedHtml, /#std\{order:0\}#hero\{order:1\}/);
+  assert.match(exportedHtml, /scale\(2\);object-position:80%/);
+  assert.match(exportedHtml, /<audio id="epicCustomSong" src="data:audio\/wav;base64,/);
+
   await admin.getByRole('button',{name:'Unpublish'}).click();
   await admin.getByText('Unpublish action completed.',{exact:true}).waitFor();
   const after = await (await fetch(origin+'/api/catalog')).json();
