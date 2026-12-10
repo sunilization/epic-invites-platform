@@ -374,11 +374,19 @@ function drawManagedTemplates(items, grid) {
     }
   });
 }
+let catalogLoading = false;
+let lastCatalogBody;
 async function loadCatalog() {
+  if (catalogLoading) return;
+  catalogLoading = true;
   try {
     const response = await fetch('/api/catalog', { cache: 'no-store' });
     if (!response.ok) return;
-    managedCatalog = await response.json();
+    const body = await response.text();
+    if (body === lastCatalogBody) return;
+    const catalog = JSON.parse(body);
+    if (!Array.isArray(catalog.categories) || !Array.isArray(catalog.templates) || !catalog.settings) return;
+    managedCatalog = catalog;
     drawCategories();
     if (history.state?.page === 'collectionPage') renderManagedCollection(selectedCategory);
     const settings = managedCatalog.settings;
@@ -389,6 +397,7 @@ async function loadCatalog() {
       $(id).hidden = !value;
     }
     const contact = $('catalogContact');
+    contact.replaceChildren();
     if (settings.contactEmail) catalogNode('a', 'Email us', contact).href = 'mailto:' + settings.contactEmail;
     if (settings.whatsapp) catalogNode('a', 'WhatsApp', contact).href = 'https://wa.me/' + settings.whatsapp;
     const featured = managedCatalog.templates.filter(item => item.published.featured);
@@ -402,8 +411,11 @@ async function loadCatalog() {
       ribbon.querySelector('a').setAttribute('aria-label', 'Open the free ' + heritage.published.name + ' invitation demo');
     }
     drawEditorPrice();
+    lastCatalogBody = body;
   } catch {
-    // The bundled storefront is the fallback when the catalog has not been provisioned.
+    // Keep the last rendered catalog, or the bundled storefront on first load.
+  } finally {
+    catalogLoading = false;
   }
 }
 
@@ -501,6 +513,12 @@ drawCategories();
 const designPreview = new URLSearchParams(location.search).get('draftTheme');
 if (['green','blue','floral','plum'].includes(designPreview)) { $('template').value=designPreview; openEditor(); }
 loadCatalog();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') loadCatalog();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) loadCatalog();
+});
 </script>
 </body>
 </html>

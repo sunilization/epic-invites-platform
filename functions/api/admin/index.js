@@ -164,7 +164,7 @@ export async function onRequestPost({ request, env, data }) {
       const newId = key();
       await audited(db, db.prepare('INSERT OR IGNORE INTO epic_templates(id,draft) VALUES (?,?)')
         .bind(newId, JSON.stringify(record)), data.admin, action, newId, 'A template with that name already exists in the category.');
-      return json({ id: newId }, 201);
+      return json({ id: newId, revision: 1, publicationStatus: 'unpublished' }, 201);
     }
     if (!['save', 'publish', 'unpublish', 'archive', 'restore'].includes(action)) throw new InputError('Unknown action.');
     const row = await template(db, id);
@@ -180,7 +180,10 @@ export async function onRequestPost({ request, env, data }) {
     await audited(db, db.prepare('UPDATE OR IGNORE epic_templates SET draft=?,published=?,archived=?,revision=revision+1 WHERE id=? AND revision=?')
       .bind(draft, published, archived, id, revision), data.admin, action, id,
     'The record changed or a template with that name already exists in the category.');
-    return json({ id });
+    return json({
+      id, revision: revision + 1,
+      publicationStatus: archived ? 'archived' : published ? 'published' : 'unpublished',
+    });
   } catch (error) {
     if (error instanceof InputError) return json({ error: error.message }, error.status);
     console.error('Admin catalog write failed', error.name);

@@ -13,6 +13,7 @@ let section = 'overview';
 let selected;
 let query = '';
 let busy = false;
+let needsReload = false;
 
 function element(tag, text, parent, properties = {}) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -42,38 +43,59 @@ function money(paise) {
 }
 
 async function request(method = 'GET', body, search = '', type = 'application/json') {
-  const response = await fetch('/api/admin' + search, {
-    method, cache: 'no-store', redirect: 'error', headers: {
-      ...(method !== 'GET' ? { 'X-Epic-Admin': '1', 'Content-Type': type } : {}),
-    },
-    body: method === 'POST' ? JSON.stringify(body) : body,
-  });
-  let result;
-  try { result = await response.json(); } catch { throw new Error('The admin service could not respond. Reload to sign in again.'); }
-  if (!response.ok) throw new Error(result.error);
+  let response;
+  try {
+    response = await fetch('/api/admin' + search, {
+      method, cache: 'no-store', redirect: 'manual', headers: {
+        ...(method !== 'GET' ? { 'X-Epic-Admin': '1', 'Content-Type': type } : {}),
+      },
+      body: method === 'POST' ? JSON.stringify(body) : body,
+    });
+  } catch {
+    throw new Error('Could not reach the admin service. Check your connection and try again.');
+  }
+  if (response.type === 'opaqueredirect' || response.status === 401) {
+    throw new Error('Your admin session expired. Reopen the admin page and sign in again.');
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const fallback = response.status === 403 ? 'This request was denied. Check your admin session.' :
+      'The admin service returned an error (' + response.status + ').';
+    throw new Error(result?.error || fallback);
+  }
+  if (!result) throw new Error('The admin service returned an unexpected response.');
   return result;
 }
 
-async function run(operation, message = '') {
-  if (busy) return;
+function showStatus(message, kind = '') {
+  statusLine.textContent = message;
+  statusLine.dataset.kind = kind;
+}
+
+async function run(operation, message = '', loading = 'Working…') {
+  if (busy || needsReload) return;
   busy = true;
   content.inert = true;
-  statusLine.textContent = 'Working…';
+  showStatus(loading, 'pending');
+  let committed = false;
   try {
     await operation();
+    committed = Boolean(message);
     state = await request();
-    statusLine.textContent = message || ('Signed in as ' + state.admin);
     render();
+    showStatus(message || ('Signed in as ' + state.admin), message ? 'success' : '');
   } catch (error) {
-    statusLine.textContent = error.message;
+    showStatus(committed ? message + ' Reload the admin page to refresh the editor. ' + error.message : error.message, 'error');
   } finally {
     busy = false;
-    content.inert = false;
+    // Keep stale revisions out of subsequent mutations if the write succeeded but reloading failed.
+    needsReload = committed && statusLine.dataset.kind === 'error';
+    content.inert = needsReload;
   }
 }
 
 function switchSection(next) {
-  if (busy || !state) return;
+  if (busy || needsReload || !state) return;
   section = next;
   selected = undefined;
   query = '';
@@ -179,9 +201,22 @@ function templateForm(record) {
   priceState();
   const buttons = element('div', undefined, form, { className: 'controls' });
   element('button', 'Save draft', buttons, { type: 'submit', className: 'primary' });
+  const hint = element('p', record ?
+    (draft.featured ? 'Publishing will list this template on the homepage and in its collection.' :
+      'Publishing will list this template in its collection. Select Featured on homepage to show it there as well.') :
+    'Save the draft first. You can publish it after it is saved.', form, { id: 'publish-hint' });
+  hint.setAttribute('aria-live', 'polite');
   const publish = record && button(buttons, 'Publish saved draft', () => run(
-    () => request('POST', { action: 'publish', id: record.id, revision: record.revision }), 'Template published.'));
-  form.addEventListener('input', () => { if (publish) publish.disabled = true; });
+    () => request('POST', { action: 'publish', id: record.id, revision: record.revision }),
+    draft.featured ? 'Published to the homepage and its collection.' : 'Published to its collection.', 'Publishing the saved draft…'));
+  if (publish) publish.setAttribute('aria-describedby', hint.id);
+  form.addEventListener('input', () => {
+    if (publish) publish.disabled = true;
+    hint.textContent = 'You have unsaved changes. Save the draft before publishing.';
+  });
+  form.addEventListener('invalid', event => {
+    showStatus('Draft could not be saved. ' + event.target.validationMessage, 'error');
+  }, true);
   form.addEventListener('submit', event => {
     event.preventDefault();
     run(async () => {
@@ -193,7 +228,7 @@ function templateForm(record) {
         discount: free.checked || !discount.value ? null : Math.round(discount.valueAsNumber * 100), position: data.position.valueAsNumber,
       });
       selected = result.id;
-    }, 'Draft saved.');
+    }, 'Draft saved. The storefront is unchanged until you publish.', 'Saving draft…');
   });
   if (record) mediaPanel(record);
 }

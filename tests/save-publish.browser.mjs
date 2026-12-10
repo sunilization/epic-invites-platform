@@ -1,0 +1,178 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {resolve, extname, dirname} from 'node:path';
+import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+
+const require = createRequire(import.meta.url);
+const {Miniflare, convertV4MiniflareOptions, Response: MFResponse} = require(process.env.EPIC_MINIFLARE || 'miniflare');
+const {chromium} = require(process.env.EPIC_PLAYWRIGHT || 'playwright');
+const origin = 'http://127.0.0.1:8792';
+const issuer = 'https://local-epic.cloudflareaccess.com';
+const keys = await crypto.subtle.generateKey(
+  {name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},
+  true,['sign','verify']
+);
+const jwk = await crypto.subtle.exportKey('jwk',keys.publicKey);
+const encode = input => Buffer.from(JSON.stringify(input)).toString('base64url');
+const now = Math.floor(Date.now()/1000);
+const unsigned = encode({alg:'RS256',kid:'browser-test'}) + '.' + encode({
+  iss:issuer,aud:['test-app'],iat:now,exp:now+1200,email:'epicinvites.in@gmail.com'
+});
+const jwt = unsigned+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',keys.privateKey,Buffer.from(unsigned))).toString('base64url');
+const assets = fileURLToPath(new URL('../dist/', import.meta.url));
+if (!process.env.EPIC_PAGES_BUNDLE) throw new Error('Set EPIC_PAGES_BUNDLE to the compiled Pages Functions entry point.');
+const bundle = resolve(process.env.EPIC_PAGES_BUNDLE);
+const mimes = {'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml','.jpg':'image/jpeg'};
+const emulator = new Miniflare(convertV4MiniflareOptions({
+  modules:true, rootPath:dirname(bundle), scriptPath:bundle, compatibilityDate:'2026-12-10', host:'127.0.0.1',port:8792,
+  bindings:{ACCESS_TEAM_DOMAIN:'local-epic.cloudflareaccess.com',ACCESS_AUD:'test-app',ADMIN_ORIGIN:origin},
+  d1Databases:{CATALOG_DB:'browser-db'},r2Buckets:{CATALOG_MEDIA:'browser-media'},
+  outboundService:async request => {
+    if (request.url === issuer+'/cdn-cgi/access/certs') return MFResponse.json({keys:[{...jwk,kid:'browser-test'}]});
+    return new MFResponse(null,{status:503});
+  },
+  serviceBindings:{ASSETS:async request => {
+    let pathname = new URL(request.url).pathname;
+    if (pathname === '/') pathname = '/index.html';
+    const path = resolve(assets,'.'+pathname);
+    if (!path.startsWith(assets)) return new MFResponse(null,{status:404});
+    try { return new MFResponse(await readFile(path),{headers:{'Content-Type':mimes[extname(path)] || 'application/octet-stream'}}); }
+    catch { return new MFResponse(null,{status:404}); }
+  }},
+}));
+let browser;
+try {
+  await emulator.ready;
+  const db = await emulator.getD1Database('CATALOG_DB');
+  const sql = await readFile(new URL('../migrations/0003_admin_catalog.sql', import.meta.url),'utf8');
+  await db.batch(sql.split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+  for (const path of ['/admin','/admin/','/admin/index.html','/api/admin','/api/admin/media/wedding-1/html']) {
+    const response = await fetch(origin+path);
+    assert.equal(response.status,401,path);
+  }
+  browser=await chromium.launch({headless:true,executablePath:process.env.EPIC_CHROME});
+  const context = await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/admin')) {
+      return route.continue({headers:{...route.request().headers(),'Cf-Access-Jwt-Assertion':jwt}});
+    }
+    return route.continue();
+  });
+  const admin = await context.newPage();
+  const errors = [];
+  admin.on('pageerror',error=>errors.push(error.message));
+  admin.on('console',message=>{if(message.type()==='error') console.log('admin console:',message.text());});
+  await admin.goto(origin+'/admin');
+  await admin.getByText('Signed in as epicinvites.in@gmail.com').waitFor();
+  assert.equal(await admin.locator('#logout').getAttribute('href'),'/cdn-cgi/access/logout');
+  await admin.getByRole('button',{name:'Templates',exact:true}).click();
+  await admin.getByRole('button',{name:'Add template'}).click();
+  await admin.getByRole('button',{name:'Save draft'}).click();
+  await admin.getByRole('status').getByText(/Draft could not be saved/).waitFor();
+  await admin.getByLabel('Template name').fill('Browser Garden');
+  await admin.getByLabel('Description').fill('A local test invitation');
+  await admin.getByLabel('Featured on homepage').check();
+  await admin.getByRole('button',{name:'Save draft'}).click();
+  await admin.getByText('Draft saved. The storefront is unchanged until you publish.',{exact:true}).waitFor();
+  await admin.getByLabel('Free template').uncheck();
+  await admin.getByLabel('Regular price').fill('299');
+  await admin.getByLabel('Discounted price').fill('199');
+  assert.equal(await admin.getByRole('button',{name:'Publish saved draft'}).isDisabled(), true);
+  await admin.getByText('You have unsaved changes. Save the draft before publishing.').waitFor();
+  await admin.getByRole('button',{name:'Save draft'}).click();
+  await admin.getByText('Draft saved. The storefront is unchanged until you publish.',{exact:true}).waitFor();
+  assert.equal(await admin.getByLabel('Regular price').inputValue(),'299');
+  await admin.getByLabel('Free template').check();
+  await admin.getByRole('button',{name:'Save draft'}).click();
+  await admin.getByText('Draft saved. The storefront is unchanged until you publish.',{exact:true}).waitFor();
+  const before = await (await fetch(origin+'/api/catalog')).json();
+  assert.equal(before.templates.some(row=>row.published.name==='Browser Garden'),false);
+  await admin.getByLabel('Thumbnail',{exact:true}).setInputFiles({
+    name:'tiny.png',mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2JkAAAAASUVORK5CYII=','base64'),
+  });
+  await admin.getByRole('button',{name:'Upload thumbnail'}).click();
+  await admin.locator('.thumb').waitFor();
+  await admin.getByLabel('Invitation HTML',{exact:true}).setInputFiles({
+    name:'invite.html',mimeType:'text/html',
+    buffer:Buffer.from('<!doctype html><html lang="en"><h1>Browser garden invitation</h1></html>'),
+  });
+  await admin.getByRole('button',{name:'Upload invitation html'}).click();
+  await admin.locator('iframe[title="Draft invitation preview"]').waitFor();
+  await admin.frameLocator('iframe[title="Draft invitation preview"]').frameLocator('iframe[title="Invitation"]').getByRole('heading',{name:'Browser garden invitation'}).waitFor();
+  await admin.getByRole('button',{name:'Publish saved draft'}).click();
+  await admin.getByText('Published to the homepage and its collection.',{exact:true}).waitFor();
+  const shopper=await context.newPage();
+  shopper.on('pageerror',error=>errors.push(error.message));
+  await shopper.goto(origin+'/');
+  await shopper.getByRole('heading',{name:'Featured invitations'}).waitFor();
+  await shopper.getByRole('heading',{name:'Browser Garden',exact:true}).waitFor();
+  const downloadWait=shopper.waitForEvent('download');
+  await shopper.getByRole('link',{name:'Download HTML'}).click();
+  assert.equal((await downloadWait).suggestedFilename(),'invitation.html');
+  const catalogRequest = () => fetch(origin+'/api/catalog').then(response => response.json());
+  const original = (await catalogRequest()).templates.find(row => row.published.name === 'Browser Garden');
+  assert.equal(original.published.featured, true);
+  const mutationResponse = action => admin.waitForResponse(response =>
+    response.url() === origin+'/api/admin' && response.request().method() === 'POST' &&
+    response.request().postDataJSON().action === action);
+  await admin.getByLabel('Template name').fill('Browser Garden Updated');
+  await admin.getByLabel('Free template').uncheck();
+  await admin.getByLabel('Regular price').fill('305');
+  assert.equal(await admin.getByRole('button',{name:'Publish saved draft'}).isDisabled(),true);
+  const saved = mutationResponse('save');
+  await admin.getByRole('button',{name:'Save draft'}).click();
+  const saveResponse = await saved;
+  assert.equal(saveResponse.status(),200);
+  const saveResult = await saveResponse.json();
+  assert.equal(saveResult.id,original.id);
+  assert.deepEqual((await catalogRequest()).templates.find(row => row.id === original.id),original);
+  await admin.getByText('Draft saved. The storefront is unchanged until you publish.',{exact:true}).waitFor();
+  const published = mutationResponse('publish');
+  await admin.getByRole('button',{name:'Publish saved draft'}).click();
+  const publishResponse = await published;
+  assert.equal(publishResponse.status(),200);
+  assert.deepEqual(await publishResponse.json(),{
+    id:original.id,revision:saveResult.revision+1,publicationStatus:'published'
+  });
+  const updated = (await catalogRequest()).templates.find(row => row.id === original.id);
+  assert.equal(updated.published.price,30500);
+  assert.equal(updated.published.featured,true);
+  await shopper.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await shopper.getByRole('heading',{name:'Browser Garden Updated',exact:true}).waitFor();
+  await shopper.locator('#featuredTemplates').getByText(/₹305/).waitFor();
+  assert.equal(await shopper.getByRole('heading',{name:'Browser Garden',exact:true}).count(),0);
+  await shopper.getByRole('button',{name:'Explore collection →',exact:true}).first().click();
+  await shopper.getByRole('heading',{name:'Wedding collection'}).waitFor();
+  await shopper.getByRole('button',{name:'View live demo'}).first().click();
+  await shopper.getByRole('heading',{name:'Create your invitation'}).waitFor();
+  await shopper.locator('#name1').fill('Aanya');
+  await shopper.locator('#pName1').getByText('Aanya').count().catch(()=>0);
+  assert.equal(await shopper.locator('#pName1').innerText(),'Aanya');
+  await shopper.goto(origin+'/preview.html');
+  await shopper.getByRole('link',{name:'Customize This Invitation'}).click();
+  await shopper.frameLocator('#frame').locator('#cover').waitFor({state:'attached'});
+  const heritageExport = shopper.waitForEvent('download');
+  await shopper.getByRole('button',{name:'Export / Publish HTML'}).click();
+  assert.equal((await heritageExport).suggestedFilename(),'epic-invites-custom-invitation.html');
+  await admin.getByRole('button',{name:'Unpublish'}).click();
+  await admin.getByText('Unpublish action completed.',{exact:true}).waitFor();
+  const after = await (await fetch(origin+'/api/catalog')).json();
+  assert.equal(after.templates.some(row=>row.id===original.id),false);
+  await admin.reload();
+  await admin.getByText('Signed in as epicinvites.in@gmail.com').waitFor();
+  await admin.setViewportSize({width:390,height:844});
+  await admin.getByRole('button',{name:'Templates',exact:true}).click();
+  await admin.getByLabel('Search templates').fill('Browser Garden Updated');
+  await admin.getByRole('button',{name:'Manage',exact:true}).click();
+  assert.equal(await admin.getByLabel('Template name').inputValue(),'Browser Garden Updated');
+  assert.equal(await admin.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+  assert.deepEqual(errors,[]);
+  console.log('Passed: Pages routes, real local D1/R2, signed test JWT, browser draft/preview/publish/download/unpublish, reload, mobile, classic editor and bundled demo.');
+} finally {
+  await browser?.close();
+  await emulator.dispose();
+}

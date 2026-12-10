@@ -158,7 +158,12 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   assert.equal((await post({ action: 'save', id, revision: 3, ...details })).status, 409);
   assert.equal((await post({ action: 'save', id, revision: 4, ...details, name: 'Rose garden', free: false, price: 24900, discount: 19900 })).status, 200);
   assert.equal((await publicCatalog()).templates.find(row => row.id === id).published.name, 'Garden');
-  assert.equal((await post({ action: 'publish', id, revision: 5 })).status, 200);
+  const stalePublish = await post({ action: 'publish', id, revision: 4 });
+  assert.equal(stalePublish.status, 409);
+  assert.equal((await publicCatalog()).templates.find(row => row.id === id).published.name, 'Garden');
+  const publish = await post({ action: 'publish', id, revision: 5 });
+  assert.equal(publish.status, 200);
+  assert.deepEqual(await publish.json(), { id, revision: 6, publicationStatus: 'published' });
   publicRecord = (await publicCatalog()).templates.find(row => row.id === id).published;
   assert.equal(publicRecord.name, 'Rose garden');
   assert.equal(publicRecord.discount, 19900);
