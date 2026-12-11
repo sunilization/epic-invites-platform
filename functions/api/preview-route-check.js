@@ -1,9 +1,6 @@
 const clientScript = `const routes = [
-  '/api/admin/razorpay-diagnostic',
-  '/api/admin/unknown-preview-route',
   '/api/unknown-preview-route',
   '/api',
-  '/api/admin',
   '/api/catalog',
   '/',
   '/unknown-preview-storefront-route',
@@ -25,7 +22,7 @@ export function onRequestGet({ request, next }) {
     return new Response(clientScript, { headers: { 'Content-Type': 'text/javascript; charset=UTF-8' } });
   }
   return new Response(
-    '<!doctype html><meta charset="utf-8"><title>Preview route check</title><pre id="result">Checking</pre><script src="/api/admin/preview-route-check?script=1" defer></script>',
+    '<!doctype html><meta charset="utf-8"><title>Preview route check</title><pre id="result">Checking</pre><script src="/api/preview-route-check?script=1" defer></script>',
     { headers: { 'Content-Type': 'text/html; charset=UTF-8' } }
   );
 }
