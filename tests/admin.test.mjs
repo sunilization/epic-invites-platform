@@ -15,8 +15,26 @@ import { onRequestPost as paidDownload } from '../functions/api/paid-download.js
 import { onRequestPost as downloadEvent } from '../functions/api/download-event.js';
 import { onRequestGet as turnstileConfig } from '../functions/api/turnstile-config.js';
 import { onRequestPost as paymentWebhook } from '../functions/api/payment-webhook.js';
+import { onRequest as unknownApi } from '../functions/api/[[path]].js';
 
 const migration = readFileSync(new URL('../migrations/0003_admin_catalog.sql', import.meta.url), 'utf8');
+
+test('unknown Preview API routes return uncached JSON 404s without changing other hosts', async () => {
+  const origin = 'https://admin-management.epic-invites-platform.pages.dev';
+  const next = () => assert.fail('An unknown Preview API route must not reach the storefront fallback.');
+  for (const path of ['/api', '/api/unknown', '/api/admin/razorpay-diagnostic']) {
+    const response = await unknownApi({ request: new Request(origin + path), next });
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await response.json(), { error: 'Not found.' });
+  }
+  const head = await unknownApi({ request: new Request(origin + '/api/unknown', { method: 'HEAD' }), next });
+  assert.equal(head.status, 404);
+  assert.equal(await head.text(), '');
+  const fallback = new Response('existing fallback');
+  const production = new Request('https://epicinvites.co.in/api/unknown');
+  assert.equal(await unknownApi({ request: production, next: () => fallback }), fallback);
+});
 
 function localDatabase() {
   const sql = new DatabaseSync(':memory:');
