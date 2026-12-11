@@ -281,19 +281,20 @@ function priceLabel(amount) {
 function drawEditorPrice() {
   const item = managedTemplate(templateId);
   const canDownload = Boolean(item?.free && catalogAvailable);
+  const canPay = Boolean(item && !item.free && catalogAvailable && managedCatalog.testCheckout);
   const price = document.querySelector('.payment-price');
   price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : '₹199 '));
   if (!item) catalogNode('span', 'one-time', price);
-  $('downloadBtn').textContent = canDownload ? 'Download HTML' : 'Checkout unavailable';
-  $('downloadBtn').disabled = !canDownload || exportPending;
+  $('downloadBtn').textContent = canDownload ? 'Download HTML' : canPay ? 'Test Pay & Download' : 'Checkout unavailable';
+  $('downloadBtn').disabled = (!canDownload && !canPay) || exportPending || paymentPending;
   $('template').disabled = Boolean(item);
   document.querySelector('.payment-safe').hidden = Boolean(item?.free);
   const paymentBox = $('paymentBox');
   paymentBox.querySelector('p').textContent = item?.free ?
     'Personalise your design and download it as an HTML file.' :
     'Personalise your design and preview it before saving your draft.';
-  paymentBox.querySelector('.note').hidden = Boolean(item?.free);
-  $('exportNote').textContent = item?.free ?
+  paymentBox.querySelector('.note').hidden = Boolean(item?.free) || canPay;
+  $('exportNote').textContent = canPay ? 'Razorpay test mode. No money will be charged.' : item?.free ?
     'Your draft is saved in this browser on this device.' :
     'Your draft is saved in this browser on this device. Paid downloads are currently unavailable.';
 }
@@ -361,7 +362,12 @@ function drawManagedTemplates(items, grid) {
         const download = catalogNode('a', 'Download HTML', actions);
         download.href = media + 'html?download';
       } else {
-        catalogNode('p', 'Paid checkout is currently unavailable.', actions);
+        if (managedCatalog.testCheckout) {
+          const button = catalogNode('button', 'Test Pay & Download', actions);
+          button.addEventListener('click', () => startTestCheckout(id, item));
+        } else {
+          catalogNode('p', 'Paid checkout is currently unavailable.', actions);
+        }
       }
     } else {
       const button = catalogNode('button', item.kind === 'heritage' ? 'Open free demo →' : 'View live demo →', actions);
@@ -383,6 +389,8 @@ function drawManagedTemplates(items, grid) {
 let catalogLoading = false;
 let catalogAvailable = false;
 let exportPending = false;
+let paymentPending = false;
+let razorpayScript;
 let lastCatalogBody;
 async function loadCatalog() {
   if (catalogLoading) return;
@@ -396,6 +404,7 @@ async function loadCatalog() {
     if (!Array.isArray(catalog.categories) || !Array.isArray(catalog.templates) || !catalog.settings) throw new Error('Catalog unavailable');
     managedCatalog = catalog;
     drawCategories();
+    catalogAvailable = true;
     if (history.state?.page === 'collectionPage') renderManagedCollection(selectedCategory);
     const settings = managedCatalog.settings;
     if (settings.heading) $('homeHeading').textContent = settings.heading;
@@ -466,12 +475,7 @@ async function downloadFreeInvitation() {
     });
     if (response.status === 503) throw new Error('Downloads are temporarily unavailable. Your draft is still here.');
     if (!response.ok) throw new Error('This download is unavailable. Refresh the catalog and try again.');
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'epic-invite.html';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    await saveInvitationFile(response);
   } catch (error) {
     toast(error instanceof TypeError ? 'Check your connection and try the download again.' : error.message);
   } finally {
@@ -479,7 +483,124 @@ async function downloadFreeInvitation() {
     drawEditorPrice();
   }
 }
-$('downloadBtn').onclick = downloadFreeInvitation;
+async function saveInvitationFile(response) {
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'epic-invite.html';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+const checkoutPost = (endpoint, body) => fetch('/api/' + endpoint, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+function loadRazorpay() {
+  if (!razorpayScript) {
+    razorpayScript = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => {
+        if (typeof window.Razorpay === 'function') resolve();
+        else reject(new Error('Razorpay could not start. Please retry.'));
+      };
+      script.onerror = () => {
+        script.remove();
+        reject(new Error('Razorpay could not load. Please retry.'));
+      };
+      document.head.append(script);
+    }).catch(error => {
+      razorpayScript = null;
+      throw error;
+    });
+  }
+  return razorpayScript;
+}
+
+async function startTestCheckout(id, item, draft) {
+  if (paymentPending || !catalogAvailable || !managedCatalog?.testCheckout || !item || item.free) return;
+  paymentPending = true;
+  drawEditorPrice();
+  try {
+    // Keep the same server-side reservation on reload, cancellation and network retry.
+    const storageKey = 'epic-test-checkout:' + id;
+    let attemptToken = sessionStorage.getItem(storageKey);
+    const isRetry = Boolean(attemptToken);
+    if (!attemptToken) {
+      attemptToken = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+      sessionStorage.setItem(storageKey, attemptToken);
+    }
+    const download = async () => {
+      const response = await checkoutPost('paid-download', { attemptToken });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.error || 'The verified download is temporarily unavailable.');
+      }
+      await saveInvitationFile(response);
+      toast('Invitation downloaded.');
+    };
+    const response = await checkoutPost('create-order', {
+      attemptToken, templateId: id, confirmedAmount: item.discount ?? item.price, draft,
+    });
+    const order = await response.json();
+    if (!response.ok) {
+      if (Number.isSafeInteger(order.amount)) await loadCatalog();
+      throw new Error(order.error || 'Test checkout is temporarily unavailable.');
+    }
+    if (order.state === 'captured') {
+      await download();
+      return;
+    }
+    if (order.state !== 'pending') throw new Error('Checkout is still being prepared. Please retry.');
+    if (isRetry) {
+      const status = await checkoutPost('checkout-status', { attemptToken, reconcile: true });
+      const current = await status.json();
+      if (!status.ok) throw new Error(current.error || 'Payment status is temporarily unavailable.');
+      if (current.state === 'captured') {
+        await download();
+        return;
+      }
+      if (current.state !== 'pending') throw new Error('This checkout is no longer payable.');
+    }
+    if (!/^rzp_test_[a-zA-Z0-9]+$/.test(order.key_id)) throw new Error('Test checkout is unavailable.');
+    await loadRazorpay();
+    const result = await new Promise((resolve, reject) => {
+      const checkout = new window.Razorpay({
+        key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
+        name: 'EPIC INVITES', description: 'Test checkout', retry: { enabled: false },
+        handler: resolve,
+        modal: { ondismiss: () => reject(new Error('Checkout closed. You can retry or retrieve a verified download here.')) },
+      });
+      checkout.on('payment.failed', () => reject(new Error('Test payment failed. Please retry.')));
+      checkout.open();
+    });
+    const verification = await checkoutPost('verify-payment', {
+      attemptToken,
+      razorpay_payment_id: result.razorpay_payment_id,
+      razorpay_order_id: result.razorpay_order_id,
+      razorpay_signature: result.razorpay_signature,
+    });
+    const verified = await verification.json();
+    if (!verification.ok || !verified.verified) {
+      throw new Error(verified.error || 'Payment confirmation is pending. Retry here to check your download.');
+    }
+    await download();
+  } catch (error) {
+    toast(error instanceof TypeError ? 'Check your connection and retry checkout.' : error.message);
+  } finally {
+    paymentPending = false;
+    drawEditorPrice();
+  }
+}
+
+$('downloadBtn').onclick = () => {
+  const item = managedTemplate(templateId);
+  if (item?.free) return downloadFreeInvitation();
+  return startTestCheckout(templateId, item, readForm());
+};
 
 try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}catch(e){projects={}}
 if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}

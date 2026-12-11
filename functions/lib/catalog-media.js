@@ -10,9 +10,9 @@ export async function serveMedia(context, admin = false) {
     'SELECT published AS record FROM epic_templates WHERE id=? AND archived=0').bind(id).first();
   const record = row?.record && JSON.parse(row.record);
   if (!record?.[type]) return json({ error: 'Media not found.' }, 404);
+  if (!admin && type === 'html' && !record.free) return json({ error: 'Paid checkout is not configured for this invitation.' }, 403);
   const asset = await env.CATALOG_MEDIA.get(record[type]);
   if (!asset) return json({ error: 'Media not found.' }, 404);
-  if (!admin && type === 'html' && !record.free) return json({ error: 'Paid checkout is not configured for this invitation.' }, 403);
   if (type === 'html') {
     return new Response(frameDocument(await asset.text()), { headers: {
       'Content-Type': 'text/html; charset=utf-8',

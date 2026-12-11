@@ -7,6 +7,7 @@ import { protect } from '../functions/lib/admin-auth.js';
 import { onRequestGet, onRequestPost, onRequestPut } from '../functions/api/admin/index.js';
 import { onRequestGet as storefront } from '../functions/api/catalog/index.js';
 import { serveMedia } from '../functions/lib/catalog-media.js';
+import { onRequestPost as checkoutStatus } from '../functions/api/checkout-status.js';
 import { onRequestPost as createOrder } from '../functions/api/create-order.js';
 import { onRequestPost as verifyPayment } from '../functions/api/verify-payment.js';
 import { onRequestPost as freeExport } from '../functions/api/free-export.js';
@@ -130,7 +131,7 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
     }),
   });
   const admin = async () => (await onRequestGet({ env, data })).json();
-  const publicCatalog = async () => (await storefront({ env })).json();
+  const publicCatalog = async () => (await storefront({ env, request: new Request('https://epicinvites.co.in/api/catalog') })).json();
   const seed = await publicCatalog();
   assert.equal(seed.templates.length, 20);
   assert.equal(seed.categories.length, 6);
@@ -210,16 +211,20 @@ test('admin mutation rate limit resets for the next minute', async context => {
 
 const sampleDraft = { name1: 'కృష్ణ', name2: 'లీల', date: '2027-02-16', venue: 'హైదరాబాద్' };
 
-function shopPost(path, body, origin = 'https://shop.example.test') {
-  return new Request('https://shop.example.test/api/' + path, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+const previewOrigin = 'https://admin-management.epic-invites-platform.pages.dev';
+
+function shopPost(path, body, origin, host = 'https://shop.example.test') {
+  return new Request(host + '/api/' + path, {
+    method: 'POST', headers: { Origin: origin ?? host, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
 }
+
+const paymentPost = (path, body, origin) => shopPost(path, body, origin, previewOrigin);
 
 test('disabled checkout and live keys fail closed on every payment endpoint', async () => {
   for (const route of [createOrder, verifyPayment, paidDownload, paymentWebhook]) {
     for (const env of [{}, { EPIC_CHECKOUT_MODE: 'test', RAZORPAY_KEY_ID: 'rzp_live_unusable' }]) {
-      assert.equal((await route({ env, request: shopPost('payments', {}) })).status, 503);
+      assert.equal((await route({ env, request: paymentPost('payments', {}) })).status, 503);
     }
   }
 });
@@ -264,7 +269,7 @@ test('checkout prices and reserves one provider order, and rejects unverified fu
   });
   const attemptToken = randomBytes(32).toString('hex');
   const input = { templateId, attemptToken, confirmedAmount: 24900, draft: sampleDraft };
-  const create = (value, origin) => createOrder({ env, request: shopPost('create-order', value, origin) });
+  const create = (value, origin) => createOrder({ env, request: paymentPost('create-order', value, origin) });
   assert.equal((await create(input, 'https://external.example')).status, 403);
   const stale = await create({ ...input, confirmedAmount: 1 });
   assert.equal(stale.status, 409);
@@ -280,13 +285,13 @@ test('checkout prices and reserves one provider order, and rejects unverified fu
   assert.equal(providerOrders, 1);
   assert.equal((await create({ ...input, templateId: 'wedding-2' })).status, 409);
 
-  assert.equal((await paidDownload({ env, request: shopPost('paid-download', { attemptToken }) })).status, 403);
-  assert.equal((await verifyPayment({ env, request: shopPost('verify-payment', {
+  assert.equal((await paidDownload({ env, request: paymentPost('paid-download', { attemptToken }) })).status, 403);
+  assert.equal((await verifyPayment({ env, request: paymentPost('verify-payment', {
     attemptToken, razorpay_order_id: 'order_fixture', razorpay_payment_id: 'pay_fixture', razorpay_signature: 'invalid',
   }) })).status, 400);
-  assert.equal((await paymentWebhook({ env, request: shopPost('payment-webhook', { event: 'payment.captured' }) })).status, 400);
+  assert.equal((await paymentWebhook({ env, request: paymentPost('payment-webhook', { event: 'payment.captured' }) })).status, 400);
   const body = JSON.stringify({ event: 'payment.failed' });
-  const signed = () => new Request('https://shop.example.test/api/payment-webhook', {
+  const signed = () => new Request('https://admin-management.epic-invites-platform.pages.dev/api/payment-webhook', {
     method: 'POST', body, headers: {
       'X-Razorpay-Signature': createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex'),
       'x-razorpay-event-id': 'failed_fixture',
@@ -295,7 +300,147 @@ test('checkout prices and reserves one provider order, and rejects unverified fu
   assert.equal((await paymentWebhook({ env, request: signed() })).status, 200);
   assert.equal((await paymentWebhook({ env, request: signed() })).status, 200);
   assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM epic_checkout_webhooks').first()).count, 1);
-  assert.equal((await paidDownload({ env, request: shopPost('paid-download', { attemptToken }) })).status, 403);
+  assert.equal((await paidDownload({ env, request: paymentPost('paid-download', { attemptToken }) })).status, 403);
+});
+
+
+function paymentEnvironment() {
+  const objects = new Map();
+  return {
+    EPIC_CHECKOUT_MODE: 'test',
+    RAZORPAY_KEY_ID: 'rzp_test_fixture',
+    RAZORPAY_KEY_SECRET: 'fixture',
+    RAZORPAY_WEBHOOK_SECRET: 'webhook-fixture',
+    CATALOG_DB: localDatabase(),
+    CATALOG_MEDIA: {
+      put: async (key, source) => objects.set(key, source),
+      get: async key => objects.has(key) ? { text: async () => objects.get(key) } : null,
+    },
+  };
+}
+
+function webhookRequest(env, event, eventId, modifyBody = body => body) {
+  const body = JSON.stringify(event);
+  return new Request(previewOrigin + '/api/payment-webhook', {
+    method: 'POST', body: modifyBody(body), headers: {
+      'X-Razorpay-Signature': createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex'),
+      'X-Razorpay-Event-Id': eventId,
+    },
+  });
+}
+
+const orderFixture = { id: 'order_fixture', amount: 19900, currency: 'INR' };
+const paymentFixture = { id: 'pay_fixture', order_id: orderFixture.id, amount: orderFixture.amount, currency: 'INR' };
+
+async function reservePayment(env, attemptToken = randomBytes(32).toString('hex')) {
+  const input = { templateId: 'wedding-1', attemptToken, confirmedAmount: orderFixture.amount, draft: sampleDraft };
+  const response = await createOrder({ env, request: paymentPost('create-order', input) });
+  return { input, response };
+}
+
+test('test credentials cannot enable checkout on production or another Pages URL', async () => {
+  const env = paymentEnvironment();
+  for (const host of ['https://epicinvites.co.in', 'https://admin.epicinvites.co.in', 'https://epic-invites-platform.pages.dev']) {
+    const catalog = await storefront({ env, request: new Request(host + '/api/catalog') });
+    assert.equal((await catalog.json()).testCheckout, false);
+    for (const route of [createOrder, checkoutStatus, verifyPayment, paidDownload, paymentWebhook]) {
+      assert.equal((await route({ env, request: shopPost('payments', {}, host, host) })).status, 503);
+    }
+  }
+  const preview = await storefront({ env, request: new Request(previewOrigin + '/api/catalog') });
+  assert.equal((await preview.json()).testCheckout, true);
+});
+
+test('only a signed matching capture permits fulfillment and a refund revokes it', async context => {
+  const env = paymentEnvironment();
+  let payment = { ...paymentFixture, status: 'failed' };
+  context.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/orders')) return Response.json(orderFixture);
+    assert.ok(url.endsWith('/payments/' + paymentFixture.id));
+    return Response.json(payment);
+  });
+  const { response, input: { attemptToken } } = await reservePayment(env);
+  assert.equal(response.status, 200);
+  const verify = () => verifyPayment({ env, request: paymentPost('verify-payment', {
+    attemptToken, razorpay_order_id: orderFixture.id, razorpay_payment_id: paymentFixture.id,
+    razorpay_signature: createHmac('sha256', env.RAZORPAY_KEY_SECRET).update(orderFixture.id + '|' + paymentFixture.id).digest('hex'),
+  }) });
+  const download = (token = attemptToken) => paidDownload({ env, request: paymentPost('paid-download', { attemptToken: token }) });
+  assert.equal((await download()).status, 403); // Cancelled or abandoned.
+  assert.equal((await verify()).status, 202);
+  for (const status of ['authorized', 'captured']) {
+    payment = { ...paymentFixture, status, amount: status === 'captured' ? 100 : orderFixture.amount };
+    assert.equal((await verify()).status, status === 'captured' ? 409 : 202);
+    assert.equal((await download()).status, 403);
+  }
+  payment = { ...paymentFixture, status: 'captured', currency: 'USD' };
+  assert.equal((await verify()).status, 409);
+  payment = { ...paymentFixture, status: 'captured', order_id: 'order_other' };
+  assert.equal((await verify()).status, 409);
+  payment = { ...paymentFixture, status: 'captured', amount_refunded: 0 };
+  assert.deepEqual(await (await verify()).json(), { state: 'captured', verified: true });
+  assert.equal((await download('f'.repeat(64))).status, 403);
+  const file = await download();
+  assert.equal(file.status, 200);
+  assert.match(file.headers.get('Content-Disposition'), /^attachment/);
+  assert.equal(file.headers.get('Cache-Control'), 'no-store');
+  assert.match(await file.text(), /కృష్ణ/);
+  await env.CATALOG_DB.prepare('UPDATE epic_checkout_attempts SET captured_at=unixepoch()-86401').run();
+  assert.equal((await download()).status, 410);
+  await env.CATALOG_DB.prepare('UPDATE epic_checkout_attempts SET captured_at=unixepoch()').run();
+  payment = { ...payment, amount_refunded: 100 };
+  assert.equal((await download()).status, 403);
+  assert.equal((await env.CATALOG_DB.prepare('SELECT state FROM epic_checkout_attempts').first()).state, 'refunded');
+});
+
+test('webhook raw signature, retries and authenticated provider reconciliation protect fulfillment', async context => {
+  const env = paymentEnvironment();
+  let payment = { ...paymentFixture, status: 'authorized' };
+  let reads = 0;
+  context.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/orders')) return Response.json(orderFixture);
+    reads++;
+    if (url.endsWith('/' + orderFixture.id + '/payments')) return Response.json({ items: [payment] });
+    assert.ok(url.endsWith('/payments/' + paymentFixture.id));
+    return Response.json(payment);
+  });
+  const { response, input: { attemptToken } } = await reservePayment(env);
+  assert.equal(response.status, 200);
+  const event = { event: 'payment.captured', payload: { payment: { entity: { id: paymentFixture.id } } } };
+  const send = (modifier) => paymentWebhook({ env, request: webhookRequest(env, event, 'event_capture', modifier) });
+  assert.equal((await send(body => body + '\n')).status, 400);
+  assert.equal(reads, 0);
+  assert.equal((await send()).status, 503);
+  assert.equal((await env.CATALOG_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_webhooks').first()).count, 0);
+  payment = { ...payment, status: 'captured' };
+  const status = await checkoutStatus({ env, request: paymentPost('checkout-status', { attemptToken, reconcile: true }) });
+  assert.equal((await status.json()).state, 'captured');
+  assert.equal((await send()).status, 200);
+  assert.equal((await send()).status, 200);
+  assert.equal(reads, 3);
+
+  const refund = { event: 'refund.processed', payload: { refund: { entity: { payment_id: paymentFixture.id } } } };
+  const sendRefund = () => paymentWebhook({ env, request: webhookRequest(env, refund, 'event_refund') });
+  assert.equal((await sendRefund()).status, 503);
+  payment = { ...payment, status: 'refunded', amount_refunded: payment.amount };
+  assert.equal((await sendRefund()).status, 200);
+  assert.equal((await sendRefund()).status, 200);
+  assert.equal((await env.CATALOG_DB.prepare('SELECT state FROM epic_checkout_attempts').first()).state, 'refunded');
+});
+
+test('ambiguous order creation fails closed and a retry cannot create a second order', async context => {
+  const env = paymentEnvironment();
+  let creates = 0;
+  context.mock.method(globalThis, 'fetch', async () => {
+    creates++;
+    throw new Error('Order response lost');
+  });
+  const attemptToken = randomBytes(32).toString('hex');
+  assert.equal((await reservePayment(env, attemptToken)).response.status, 503);
+  const retry = (await reservePayment(env, attemptToken)).response;
+  assert.equal(retry.status, 409);
+  assert.equal((await retry.json()).state, 'review');
+  assert.equal(creates, 1);
 });
 
 

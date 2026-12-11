@@ -14,8 +14,13 @@ export function testCheckoutEnabled(env) {
     Boolean(env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET && env.CATALOG_DB && env.CATALOG_MEDIA);
 }
 
-export async function checkoutResponse(env, action) {
-  if (!testCheckoutEnabled(env)) return json({ error: 'Paid checkout is currently unavailable.' }, 503);
+export function checkoutAvailable(request, env) {
+  return new URL(request.url).origin === 'https://admin-management.epic-invites-platform.pages.dev' &&
+    testCheckoutEnabled(env);
+}
+
+export async function checkoutResponse(request, env, action) {
+  if (!checkoutAvailable(request, env)) return json({ error: 'Paid checkout is currently unavailable.' }, 503);
   try {
     return await action();
   } catch (error) {
@@ -39,6 +44,7 @@ async function signatureMatches(secret, input, signature) {
 async function provider(env, path, options = {}) {
   const response = await fetch(providerHost + path, {
     ...options,
+    redirect: 'error',
     headers: {
       Authorization: 'Basic ' + btoa(env.RAZORPAY_KEY_ID + ':' + env.RAZORPAY_KEY_SECRET),
       'Content-Type': 'application/json',
@@ -54,6 +60,7 @@ const getOrder = (db, orderId) => db.prepare('SELECT * FROM epic_checkout_attemp
 
 function orderResponse(env, order) {
   if (order.state === 'captured') return json({ state: 'captured', order_id: order.provider_order_id });
+  if (order.state === 'creating') return json({ state: 'creating' }, 202);
   if (order.state !== 'pending') return json({ state: order.state, error: 'Checkout is awaiting review.' }, 409);
   return json({ state: 'pending', key_id: env.RAZORPAY_KEY_ID, order_id: order.provider_order_id, amount: order.amount, currency: order.currency });
 }
@@ -160,7 +167,9 @@ export async function paymentWebhook(request, env) {
     const order = await getOrder(db, payment.order_id);
     if (order) {
       const state = await reconcile(env, order, paymentId, payment);
-      if (state === 'pending') throw new InputError('Payment status is awaiting reconciliation.', 503);
+      if (state === 'pending' || (event.event === 'refund.processed' && state !== 'refunded')) {
+        throw new InputError('Payment status is awaiting reconciliation.', 503);
+      }
     }
   }
   await db.prepare('INSERT OR IGNORE INTO epic_checkout_webhooks(event_id) VALUES (?)').bind(eventId).run();
@@ -171,7 +180,17 @@ export async function checkoutStatus(request, env) {
   const input = await checkoutBody(request);
   const order = await getAttempt(env.CATALOG_DB, await attemptHash(input.attemptToken));
   if (!order) throw new InputError('Checkout attempt not found.', 404);
-  return json({ state: order.state, order_id: order.provider_order_id });
+  let state = order.state;
+  if (state === 'pending' && input.reconcile === true) {
+    const payments = await provider(env, '/orders/' + order.provider_order_id + '/payments');
+    if (!Array.isArray(payments.items)) throw new InputError('Payment provider returned invalid payment details.', 502);
+    const captured = payments.items.find(payment => payment?.status === 'captured' || payment?.status === 'refunded');
+    if (captured) {
+      if (!paymentPattern.test(captured.id || '')) throw new InputError('Invalid provider payment.', 502);
+      state = await reconcile(env, order, captured.id, captured);
+    }
+  }
+  return json({ state, order_id: order.provider_order_id });
 }
 
 export async function paidDownload(request, env) {
@@ -180,6 +199,10 @@ export async function paidDownload(request, env) {
   if (order?.state !== 'captured') throw new InputError('A verified, captured payment is required.', 403);
   if (order.captured_at < Math.floor(Date.now() / 1000) - 86_400) {
     throw new InputError('This download access has expired. Contact support with your order reference.', 410);
+  }
+  const payment = await provider(env, '/payments/' + order.provider_payment_id);
+  if (await reconcile(env, order, order.provider_payment_id, payment) !== 'captured') {
+    throw new InputError('A verified, captured payment is required.', 403);
   }
   const artifact = await env.CATALOG_MEDIA.get(order.artifact_key);
   if (!artifact) throw new InputError('Your download is temporarily unavailable.', 503);
