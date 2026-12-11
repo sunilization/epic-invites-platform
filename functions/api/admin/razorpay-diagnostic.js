@@ -1,5 +1,20 @@
 import { json } from '../../lib/catalog.js';
 
+async function ordersStatus(keyId, keySecret) {
+  try {
+    const response = await fetch('https://api.razorpay.com/v1/orders?count=1', {
+      method: 'GET',
+      headers: { Authorization: 'Basic ' + btoa(keyId + ':' + keySecret) },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+    });
+    await response.body?.cancel();
+    return response.status;
+  } catch {
+    return null;
+  }
+}
+
 export async function onRequestGet({ request, env }) {
   if (new URL(request.url).origin !== 'https://admin-management.epic-invites-platform.pages.dev') {
     return json({ error: 'Not found.' }, 404);
@@ -19,17 +34,15 @@ export async function onRequestGet({ request, env }) {
     return json({ bindings, ordersGetStatus: null });
   }
 
-  try {
-    const auth = btoa(keyId + ':' + keySecret);
-    const response = await fetch('https://api.razorpay.com/v1/orders?count=1', {
-      method: 'GET',
-      headers: { Authorization: 'Basic ' + auth },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(8000),
-    });
-    await response.body?.cancel();
-    return json({ bindings, ordersGetStatus: response.status });
-  } catch {
-    return json({ bindings, ordersGetStatus: null });
-  }
+  const reference = /^(rzp_test_[A-Za-z0-9]+):([!-~]+)$/.exec(env.EPIC_RAZORPAY_DIAGNOSTIC_REFERENCE || '');
+  const ordersGetStatus = await ordersStatus(keyId, keySecret);
+  if (!reference) return json({ bindings, ordersGetStatus, referenceReady: false });
+
+  const [, referenceId, referenceSecret] = reference;
+  const keyIdMatches = keyId === referenceId;
+  const keySecretMatches = keySecret === referenceSecret;
+  const referenceGetStatus = keyIdMatches && keySecretMatches
+    ? ordersGetStatus
+    : await ordersStatus(referenceId, referenceSecret);
+  return json({ bindings, ordersGetStatus, referenceReady: true, keyIdMatches, keySecretMatches, referenceGetStatus });
 }
