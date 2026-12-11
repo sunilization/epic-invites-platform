@@ -352,6 +352,22 @@ test('test credentials cannot enable checkout on production or another Pages URL
   assert.equal((await preview.json()).testCheckout, true);
 });
 
+test('Razorpay authentication errors distinguish upstream status without exposing the response body', async context => {
+  let upstreamStatus = 401;
+  context.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: { description: 'private upstream details' } }, { status: upstreamStatus })
+  );
+  for (const [status, message] of [
+    [401, 'Razorpay rejected API authentication (HTTP 401).'],
+    [403, 'Razorpay denied access to the API request (HTTP 403).'],
+  ]) {
+    upstreamStatus = status;
+    const { response } = await reservePayment(paymentEnvironment());
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: message });
+  }
+});
+
 test('only a signed matching capture permits fulfillment and a refund revokes it', async context => {
   const env = paymentEnvironment();
   let payment = { ...paymentFixture, status: 'failed' };
