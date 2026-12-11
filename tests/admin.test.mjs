@@ -264,6 +264,8 @@ test('checkout prices and reserves one provider order, and rejects unverified fu
   let providerOrders = 0;
   context.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(url, 'https://api.razorpay.com/v1/orders');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers.Authorization, 'Basic ' + Buffer.from('rzp_test_fixture:fixture').toString('base64'));
     providerOrders++;
     assert.equal(JSON.parse(options.body).amount, 24900);
     return Response.json({ id: 'order_fixture', amount: 24900, currency: 'INR' });
