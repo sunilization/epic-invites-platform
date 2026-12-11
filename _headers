@@ -1,0 +1,5 @@
+/admin-assets/admin.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/admin-assets/versioned/*
+  Cache-Control: public, max-age=31536000, immutable

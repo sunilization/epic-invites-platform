@@ -59,19 +59,21 @@ export async function protect(context) {
   const result = await authorize(context.request, context.env);
   if (typeof result === 'number') {
     return new Response(result === 503 ? 'Admin authentication is not configured or unavailable.' : 'Access denied.', {
-      status: result, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' },
+      status: result, headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' },
     });
   }
   context.data.admin = result;
   if (!['GET', 'HEAD'].includes(context.request.method) &&
       (context.request.headers.get('Origin') !== context.env.ADMIN_ORIGIN ||
        context.request.headers.get('X-Epic-Admin') !== '1')) {
-    return new Response('Request origin rejected.', { status: 403 });
+    return new Response('Request origin rejected.', {
+      status: 403, headers: { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' },
+    });
   }
   const response = await context.next();
   const secured = new Response(response.body, response);
+  secured.headers.set('Cache-Control', 'private, no-store');
   for (const [name, value] of Object.entries({
-    'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',

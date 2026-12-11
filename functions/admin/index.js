@@ -1,3 +1,5 @@
+import { adminScriptUrl } from '../lib/admin-script.generated.js';
+
 const page = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -21,7 +23,7 @@ const page = `<!doctype html>
 <section id="content" aria-labelledby="heading"><h1 id="heading">Overview</h1></section>
 </main>
 </div>
-<script defer src="/admin-assets/admin.js"></script>
+<script defer src="${adminScriptUrl}"></script>
 </html>
 `;
 
