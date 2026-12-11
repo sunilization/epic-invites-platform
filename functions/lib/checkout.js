@@ -1,3 +1,4 @@
+import { countPaidDownload } from './checkout-activity.js';
 import { InputError, frameDocument, json, readLimited } from './catalog.js';
 import { checkoutBody, classicDraft, htmlAttachment, publishedTemplate } from './checkout-input.js';
 import { exportHTML } from './classic-export.js';
@@ -51,7 +52,7 @@ async function provider(env, path, options = {}) {
   try {
     const response = await fetch(providerHost + path, {
       ...options,
-      redirect: 'error',
+      redirect: 'manual',
       headers: {
         Authorization: 'Basic ' + btoa(env.RAZORPAY_KEY_ID + ':' + key),
         'Content-Type': 'application/json',
@@ -61,11 +62,18 @@ async function provider(env, path, options = {}) {
     if (response.status === 401 || response.status === 403) {
       throw new InputError('Payment provider authentication was rejected.', 502);
     }
+    if (response.status >= 300 && response.status < 400) {
+      throw new InputError('Payment provider returned an unexpected redirect.', 502);
+    }
     if (!response.ok) throw new InputError('Payment provider unavailable.', 502);
-    return await response.json();
+    return await response.json().catch(() => {
+      throw new InputError('Payment provider returned an unreadable response.', 502);
+    });
   } catch (error) {
     if (error instanceof InputError) throw error;
-    throw new InputError('Payment provider connection failed.', 503);
+    throw new InputError(
+      controller.signal.aborted ? 'Payment provider connection timed out.' : 'Payment provider connection failed.', 503
+    );
   } finally {
     clearTimeout(timeout);
   }
@@ -175,19 +183,35 @@ export async function paymentWebhook(request, env) {
   if (seen) return json({ received: true });
   let event;
   try { event = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new InputError('Invalid webhook body.'); }
-  if (['payment.captured', 'refund.processed'].includes(event?.event)) {
+  if (['payment.captured', 'payment.failed', 'refund.processed'].includes(event?.event)) {
     const paymentId = event?.payload?.payment?.entity?.id ?? event?.payload?.refund?.entity?.payment_id;
-    if (typeof paymentId !== 'string' || !paymentPattern.test(paymentId)) throw new InputError('Invalid webhook payment.');
+    if (typeof paymentId !== 'string' || !paymentPattern.test(paymentId)) {
+      if (event.event === 'payment.failed' && paymentId === undefined) return recordWebhook(db, eventId);
+      throw new InputError('Invalid webhook payment.');
+    }
     const payment = await provider(env, '/payments/' + paymentId);
     if (!orderPattern.test(payment.order_id || '')) throw new InputError('Invalid provider order.', 502);
     const order = await getOrder(db, payment.order_id);
     if (order) {
-      const state = await reconcile(env, order, paymentId, payment);
-      if (state === 'pending' || (event.event === 'refund.processed' && state !== 'refunded')) {
-        throw new InputError('Payment status is awaiting reconciliation.', 503);
+      if (event.event === 'payment.failed') {
+        if (payment.status === 'failed' && payment.id === paymentId &&
+            payment.amount === order.amount && payment.currency === order.currency) {
+          await db.prepare('INSERT OR IGNORE INTO epic_test_payment_failures(payment_id,template_id,amount,created_at) VALUES (?,?,?,?)')
+            .bind(paymentId, order.template_id, payment.amount,
+              Number.isSafeInteger(payment.created_at) ? payment.created_at : Math.floor(Date.now() / 1000)).run();
+        }
+      } else {
+        const state = await reconcile(env, order, paymentId, payment);
+        if (state === 'pending' || (event.event === 'refund.processed' && state !== 'refunded')) {
+          throw new InputError('Payment status is awaiting reconciliation.', 503);
+        }
       }
     }
   }
+  return recordWebhook(db, eventId);
+}
+
+async function recordWebhook(db, eventId) {
   await db.prepare('INSERT OR IGNORE INTO epic_checkout_webhooks(event_id) VALUES (?)').bind(eventId).run();
   return json({ received: true });
 }
@@ -223,5 +247,7 @@ export async function paidDownload(request, env) {
   const artifact = await env.CATALOG_MEDIA.get(order.artifact_key);
   if (!artifact) throw new InputError('Your download is temporarily unavailable.', 503);
   const source = await artifact.text();
-  return htmlAttachment(order.artifact_key.startsWith('checkout/') ? source : frameDocument(source));
+  const attachment = htmlAttachment(order.artifact_key.startsWith('checkout/') ? source : frameDocument(source));
+  await countPaidDownload(env.CATALOG_DB, order.attempt_hash, order.template_id).catch(() => {});
+  return attachment;
 }

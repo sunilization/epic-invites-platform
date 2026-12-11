@@ -23,6 +23,7 @@ function localDatabase() {
   sql.exec(migration);
   sql.exec(migration);
   sql.exec(readFileSync(new URL('../migrations/0004_checkout.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0006_activity_reporting.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0005_heritage_notifications.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
@@ -391,6 +392,11 @@ test('only a signed matching capture permits fulfillment and a refund revokes it
   payment = { ...payment, amount_refunded: 100 };
   assert.equal((await download()).status, 403);
   assert.equal((await env.CATALOG_DB.prepare('SELECT state FROM epic_checkout_attempts').first()).state, 'refunded');
+  const dashboard = await onRequestGet({ env, data: { admin: 'fixture' } });
+  const { testCheckout } = await dashboard.json();
+  assert.equal(testCheckout.orders[0].status, 'refunded');
+  assert.ok(testCheckout.reports.every(report => report.amount === 0 && report.sales === 0));
+  assert.equal(testCheckout.downloads[0].downloads, 1);
 });
 
 test('webhook raw signature, retries and authenticated provider reconciliation protect fulfillment', async context => {
@@ -426,6 +432,11 @@ test('webhook raw signature, retries and authenticated provider reconciliation p
   assert.equal((await sendRefund()).status, 200);
   assert.equal((await sendRefund()).status, 200);
   assert.equal((await env.CATALOG_DB.prepare('SELECT state FROM epic_checkout_attempts').first()).state, 'refunded');
+  const dashboard = await onRequestGet({ env, data: { admin: 'fixture' } });
+  const { testCheckout } = await dashboard.json();
+  assert.equal(testCheckout.orders[0].status, 'refunded');
+  assert.ok(testCheckout.reports.every(report => report.amount === 0 && report.sales === 0));
+  assert.equal(testCheckout.downloads.length, 0);
 });
 
 test('ambiguous order creation fails closed and a retry cannot create a second order', async context => {

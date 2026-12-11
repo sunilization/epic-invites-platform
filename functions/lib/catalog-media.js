@@ -1,3 +1,4 @@
+import { countFreeDownload } from './checkout-activity.js';
 import { frameDocument, json, validId } from './catalog.js';
 
 export async function serveMedia(context, admin = false) {
@@ -14,13 +15,16 @@ export async function serveMedia(context, admin = false) {
   const asset = await env.CATALOG_MEDIA.get(record[type]);
   if (!asset) return json({ error: 'Media not found.' }, 404);
   if (type === 'html') {
-    return new Response(frameDocument(await asset.text()), { headers: {
+    const source = frameDocument(await asset.text());
+    const download = new URL(context.request.url).searchParams.has('download');
+    if (download && !admin) await countFreeDownload(env.CATALOG_DB, id).catch(() => {});
+    return new Response(source, { headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-src about:; base-uri 'none'; form-action 'none'",
-      ...(new URL(context.request.url).searchParams.has('download') ? { 'Content-Disposition': 'attachment; filename="invitation.html"' } : {}),
+      ...(download ? { 'Content-Disposition': 'attachment; filename="invitation.html"' } : {}),
     } });
   }
   return new Response(asset.body, { headers: {

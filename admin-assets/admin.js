@@ -132,7 +132,7 @@ function drawOverview() {
   for (const [label, value] of [
     ['Published templates', published], ['Categories', state.categories.length],
     ['Recent orders', state.orders?.length ?? 'Not configured'],
-    ['Recent download events', state.downloads?.length ?? 'Not configured'],
+    ['Recorded template downloads', state.testCheckout?.downloads.reduce((sum, item) => sum + item.downloads, 0) ?? 'Not available'],
   ]) {
     const card = element('article', label, cards, { className: 'card' });
     element('strong', String(value), card);
@@ -319,6 +319,24 @@ function date(value) {
   return new Date(value < 1e12 ? value * 1000 : value).toLocaleString('en-IN');
 }
 
+function templateName(id) {
+  return state.templates.find(item => item.id === id)?.draft.name ?? id;
+}
+
+function drawTestSales() {
+  element('h2', 'Razorpay Test Mode', content);
+  element('p', 'Test orders generate zero verified income. Live revenue reporting is unavailable.', content);
+  const reports = state.testCheckout?.reports ?? [];
+  const periods = ['Today', 'This week', 'This month'];
+  table(content, ['Period (IST)', 'Captured test orders', 'Simulated amount'], periods.flatMap(period => {
+    const report = reports.find(item => item.label === period);
+    return report ? [[period, report.sales, money(report.amount)]] : [];
+  }), 'Test sales totals are unavailable.');
+  table(content, ['Template', 'Simulated amount', 'Status', 'Date'], (state.testCheckout?.orders ?? []).map(item => [
+    templateName(item.template_id), money(item.amount), item.status, date(item.created_at),
+  ]), state.testCheckout ? 'No Razorpay test orders recorded.' : 'Razorpay test orders are unavailable.');
+}
+
 function render() {
   content.replaceChildren();
   element('h1', sectionNames[section], content, { id: 'heading' });
@@ -328,12 +346,23 @@ function render() {
   }
   const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings };
   if (draw[section]) draw[section]();
-  if (section === 'orders') table(content, ['Template', 'Amount', 'Status', 'Date'],
+  if (section === 'orders') {
+    drawTestSales();
+    element('h2', 'Legacy order records', content);
+    table(content, ['Template', 'Amount', 'Status', 'Date'],
     (state.orders ?? []).map(item => [item.invitation_id, money(item.amount), item.status, date(item.created_at)]),
     state.activityUnavailable ? 'Activity temporarily unavailable.' : state.orders === null ? 'Not configured' : 'No orders recorded.');
-  if (section === 'downloads') table(content, ['Template', 'Event', 'Status', 'Date'],
+  }
+  if (section === 'downloads') {
+    element('h2', 'Template downloads', content);
+    table(content, ['Template', 'Downloads'], (state.testCheckout?.downloads ?? []).map(item => [
+      templateName(item.template_id), item.downloads,
+    ]), state.testCheckout ? 'No template downloads recorded.' : 'Template counts are unavailable.');
+    element('h2', 'Legacy download events', content);
+    table(content, ['Template', 'Event', 'Status', 'Date'],
     (state.downloads ?? []).map(item => [item.invitation_name, item.event_type, item.status, date(item.created_at)]),
     state.activityUnavailable ? 'Activity temporarily unavailable.' : state.downloads === null ? 'Not configured' : 'No download events recorded.');
+  }
   if (section === 'audit') table(content, ['Actor', 'Action', 'Target', 'Date'],
     state.audit.map(item => [item.actor, item.action, item.target, date(item.created_at)]));
 }

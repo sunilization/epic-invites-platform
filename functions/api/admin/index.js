@@ -1,3 +1,4 @@
+import { checkoutActivity } from '../../lib/checkout-activity.js';
 import { InputError, json, listCatalog, readLimited, validId } from '../../lib/catalog.js';
 
 const settingFields = {
@@ -109,16 +110,17 @@ export async function onRequestGet({ env, data }) {
   if (!env.CATALOG_DB) return json({ error: 'Catalog database is not configured.' }, 503);
   try {
     const db = env.CATALOG_DB;
-    const [catalog, audit, history] = await Promise.all([
+    const [catalog, audit, history, testCheckout] = await Promise.all([
       listCatalog(db, true),
       db.prepare('SELECT created_at, actor, action, target FROM epic_admin_audit ORDER BY id DESC LIMIT 100').all(),
       activity(env.DOWNLOAD_DB).catch(error => {
         console.error('Download activity read failed', error.name);
         return { orders: null, downloads: null, activityUnavailable: true };
       }),
+      checkoutActivity(db).catch(() => null),
     ]);
     return json({
-      ...catalog, ...history, audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
+      ...catalog, ...history, testCheckout, audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
     });
   } catch (error) {
     console.error('Admin catalog read failed', error.name);
