@@ -42,17 +42,33 @@ async function signatureMatches(secret, input, signature) {
 }
 
 async function provider(env, path, options = {}) {
-  const response = await fetch(providerHost + path, {
-    ...options,
-    redirect: 'error',
-    headers: {
-      Authorization: 'Basic ' + btoa(env.RAZORPAY_KEY_ID + ':' + env.RAZORPAY_KEY_SECRET),
-      'Content-Type': 'application/json',
-    },
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new InputError('Payment provider unavailable.', 502);
-  return response.json();
+  const key = env.RAZORPAY_KEY_SECRET;
+  if (!/^[!-~]+$/.test(key)) {
+    throw new InputError('Payment provider credentials require attention.', 502);
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(providerHost + path, {
+      ...options,
+      redirect: 'error',
+      headers: {
+        Authorization: 'Basic ' + btoa(env.RAZORPAY_KEY_ID + ':' + key),
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new InputError('Payment provider authentication was rejected.', 502);
+    }
+    if (!response.ok) throw new InputError('Payment provider unavailable.', 502);
+    return await response.json();
+  } catch (error) {
+    if (error instanceof InputError) throw error;
+    throw new InputError('Payment provider connection failed.', 503);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 const getAttempt = (db, hash) => db.prepare('SELECT * FROM epic_checkout_attempts WHERE attempt_hash=?').bind(hash).first();
