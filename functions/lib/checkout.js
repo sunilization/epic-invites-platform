@@ -59,8 +59,11 @@ async function provider(env, path, options = {}) {
       },
       signal: controller.signal,
     });
-    if (response.status === 401 || response.status === 403) {
-      throw new InputError('Payment provider authentication was rejected.', 502);
+    if (response.status === 401) {
+      throw new InputError('Razorpay rejected API authentication (HTTP 401).', 502);
+    }
+    if (response.status === 403) {
+      throw new InputError('Razorpay denied access to the API request (HTTP 403).', 502);
     }
     if (response.status >= 300 && response.status < 400) {
       throw new InputError('Payment provider returned an unexpected redirect.', 502);
