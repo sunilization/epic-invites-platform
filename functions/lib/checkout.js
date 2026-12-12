@@ -343,8 +343,9 @@ export async function paidDownload(request, env) {
   const storage = personalized ? (env.CHECKOUT_MEDIA || env.CATALOG_MEDIA) : env.CATALOG_MEDIA;
   const artifact = await storage.get(order.artifact_key);
   if (!artifact) throw new InputError('Your download is temporarily unavailable.', 503);
-  const source = await artifact.text();
-  const attachment = htmlAttachment(personalized ? source : frameDocument(source));
+  const source = artifact.body ?? await artifact.text();
+  const interactive = !personalized && artifact.customMetadata?.interactive === '1';
+  const attachment = htmlAttachment(personalized ? source : frameDocument(source, { interactive, downloads: true }), interactive);
   await countPaidDownload(db, order.attempt_hash, order.template_id).catch(() => {});
   return attachment;
 }

@@ -44,6 +44,7 @@ function localDatabase() {
   sql.exec(readFileSync(new URL('../migrations/0004_checkout.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0006_activity_reporting.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0007_live_finance.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0008_template_versions.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0005_heritage_notifications.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
@@ -133,11 +134,11 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   const env = {
     CATALOG_DB: localDatabase(),
     CATALOG_MEDIA: {
-      async put(key, bytes, { httpMetadata }) { objects.set(key, { bytes, httpMetadata }); },
+      async put(key, bytes, { httpMetadata, customMetadata }) { objects.set(key, { bytes, httpMetadata, customMetadata }); },
       async delete(key) { objects.delete(key); },
       async get(key) {
         const object = objects.get(key);
-        if (object) return { body: object.bytes, text: () => new TextDecoder().decode(object.bytes), httpMetadata: object.httpMetadata };
+        if (object) return { body: new Blob([object.bytes]).stream(), httpMetadata: object.httpMetadata, customMetadata: object.customMetadata };
       },
     },
   };
@@ -165,7 +166,10 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   assert.equal((await post({ action: 'create', ...details, name: 'GARDEN' })).status, 409);
   assert.equal((await publicCatalog()).templates.some(row => row.id === id), false);
   assert.equal((await upload(id, 1, 'thumbnail', 'image/svg+xml', '<svg/>')).status, 415);
-  assert.equal((await upload(id, 1, 'html', 'text/html', 'x'.repeat(2 * 1024 * 1024 + 1))).status, 413);
+  assert.equal((await onRequestPut({ env, data, request: new Request(url + '?' +
+    new URLSearchParams({ id, revision: 1, type: 'html' }), {
+    method: 'PUT', headers: { 'Content-Type': 'text/html', 'Content-Length': String(24 * 1024 * 1024 + 1) }, body: 'x',
+  }) })).status, 413);
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2JkAAAAASUVORK5CYII=', 'base64');
   assert.equal((await upload(id, 1, 'thumbnail', 'image/png', png)).status, 200);
   const html = '<!doctype html><html><h1>Spring garden</h1></html>';
@@ -176,8 +180,8 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   assert.equal((await readMedia('html')).status, 404);
   const preview = await readMedia('html', true);
   assert.equal(preview.status, 200);
-  assert.match(preview.headers.get('content-security-policy'), /^sandbox;/);
-  assert.match(await preview.text(), /sandbox srcdoc="&lt;!doctype html/);
+  assert.match(preview.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+  assert.match(await preview.text(), /sandbox="allow-scripts" srcdoc="&lt;!doctype html/);
   assert.equal((await post({ action: 'publish', id, revision: 3 })).status, 200);
   let publicRecord = (await publicCatalog()).templates.find(row => row.id === id).published;
   assert.equal(publicRecord.thumbnail, true);
@@ -202,13 +206,27 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   assert.equal((await post({ action: 'archive', id, revision: 7 })).status, 200);
   assert.equal((await post({ action: 'restore', id, revision: 8 })).status, 200);
   assert.equal((await post({ action: 'duplicate', id })).status, 201);
+  const history = (await (await onRequestGet({
+    env, data, request: new Request(url + '?history=' + id),
+  })).json()).versions;
+  assert.equal(history.length, 9);
+  assert.equal(history[0].revision, 9);
+  assert.equal((await post({ action: 'rollback', id, revision: 9, version: 3 })).status, 200);
+  assert.equal((await admin()).templates.find(row => row.id === id).draft.name, 'Garden');
+  assert.match(await (await readMedia('html', true)).text(), /Spring garden/);
+  const previousCover = (await admin()).templates.find(row => row.id === id).draft.thumbnail;
+  assert.equal((await upload(id, 10, 'thumbnail', 'image/png', png)).status, 200);
+  assert.notEqual((await admin()).templates.find(row => row.id === id).draft.thumbnail, previousCover);
+  assert.equal(objects.has(previousCover), true);
+  assert.equal((await publicCatalog()).templates.some(row => row.id === id), false);
+
   assert.equal((await post({ action: 'category', name: 'Wedding', description: '' })).status, 409);
   assert.equal((await post({ action: 'category', name: 'Anniversary', description: 'Mark the occasion' })).status, 200);
   assert.equal((await post({ action: 'settings', revision: 1, heading: 'A new heading', subheading: '', contactEmail: '', whatsapp: '', announcement: 'New', offer: '' })).status, 200);
   const persisted = await admin();
-  assert.equal(persisted.templates.find(row => row.id === id).draft.name, 'Rose garden');
+  assert.equal(persisted.templates.find(row => row.id === id).draft.name, 'Garden');
   assert.equal(persisted.templates.find(row => row.id === id).archived, false);
-  assert.equal(persisted.audit.length, 12);
+  assert.equal(persisted.audit.length, 14);
   assert.equal((await publicCatalog()).settings.heading, 'A new heading');
   assert.equal((await storefront({ env: {} })).status, 503);
 });

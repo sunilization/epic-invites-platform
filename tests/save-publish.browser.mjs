@@ -47,6 +47,10 @@ try {
   const db = await emulator.getD1Database('CATALOG_DB');
   const sql = await readFile(new URL('../migrations/0003_admin_catalog.sql', import.meta.url),'utf8');
   await db.batch(sql.split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+  const history = await readFile(new URL('../migrations/0008_template_versions.sql', import.meta.url),'utf8');
+  const triggers = /CREATE TRIGGER[\s\S]*?END;/g;
+  const historyStatements = history.replace(triggers, '').split(';').map(s=>s.trim()).filter(Boolean);
+  await db.batch([...historyStatements, ...history.match(triggers)].map(s=>db.prepare(s)));
   for (const path of ['/admin','/admin/','/admin/index.html','/api/admin','/api/admin/media/wedding-1/html']) {
     const response = await fetch(origin+path);
     assert.equal(response.status,401,path);
@@ -90,11 +94,11 @@ try {
   await admin.getByText('Draft saved. The storefront is unchanged until you publish.',{exact:true}).waitFor();
   const before = await (await fetch(origin+'/api/catalog')).json();
   assert.equal(before.templates.some(row=>row.published.name==='Browser Garden'),false);
-  await admin.getByLabel('Thumbnail',{exact:true}).setInputFiles({
+  await admin.getByLabel('Cover thumbnail',{exact:true}).setInputFiles({
     name:'tiny.png',mimeType:'image/png',
     buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2JkAAAAASUVORK5CYII=','base64'),
   });
-  await admin.getByRole('button',{name:'Upload thumbnail'}).click();
+  await admin.getByRole('button',{name:'Upload cover thumbnail'}).click();
   await admin.locator('.thumb').waitFor();
   await admin.getByLabel('Invitation HTML',{exact:true}).setInputFiles({
     name:'invite.html',mimeType:'text/html',
@@ -237,6 +241,43 @@ try {
   await admin.getByRole('button',{name:'Manage',exact:true}).click();
   assert.equal(await admin.getByLabel('Template name').inputValue(),'Browser Garden Updated');
   assert.equal(await admin.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true);
+  if (process.env.EPIC_GRUHAPRAVESHAM_HTML) {
+    await admin.getByRole('button',{name:'Add template'}).click();
+    await admin.getByLabel('Template name').fill('Shubha Dwaram');
+    await admin.locator('select[name=category]').selectOption('housewarming');
+    await admin.getByRole('button',{name:'Save draft'}).click();
+    await admin.getByRole('heading',{name:'Upload invitation files'}).waitFor();
+    assert.equal(await admin.getByRole('button',{name:'Publish saved draft'}).isDisabled(),true);
+    const input = admin.getByLabel('Invitation HTML',{exact:true});
+    await input.setInputFiles(process.env.EPIC_GRUHAPRAVESHAM_HTML);
+    await admin.getByRole('button',{name:'Upload invitation html'}).click();
+    await admin.getByText('A built-in invitation editor was detected.',{exact:false}).waitFor({timeout:30000});
+    const invitation = admin.frameLocator('iframe[title="Draft invitation preview"]').frameLocator('iframe[title="Invitation"]');
+    const assets = await invitation.locator('html').evaluate(html => ({
+      script: !!html.querySelector('#editor-code'),
+      audio: html.outerHTML.includes('data:audio/'),
+      images: html.outerHTML.includes('data:image/'),
+      opaqueParent: (()=>{ try { return !html.ownerDocument.defaultView.parent.document; } catch { return true; } })(),
+    }));
+    assert.deepEqual(assets,{script:true,audio:true,images:true,opaqueParent:true});
+    await input.setInputFiles({
+      name:'replacement.html',mimeType:'text/html',
+      buffer:Buffer.from('<!doctype html><html><h1>Replacement</h1></html>'),
+    });
+    await admin.getByRole('button',{name:'Replace invitation html'}).click();
+    await invitation.getByRole('heading',{name:'Replacement'}).waitFor();
+    await admin.getByRole('button',{name:'View version history'}).click();
+    await admin.getByRole('button',{name:'Restore version 2 as draft'}).click();
+    await admin.getByText('A built-in invitation editor was detected.',{exact:false}).waitFor({timeout:30000});
+    await admin.getByRole('button',{name:'Publish saved draft'}).click();
+    await admin.getByText('Published to its collection.',{exact:true}).waitFor();
+    await admin.getByRole('button',{name:'Duplicate',exact:true}).click();
+    await admin.getByRole('heading',{name:'Shubha Dwaram (copy)',exact:true}).waitFor();
+    await admin.getByRole('button',{name:'Delete from storefront'}).click();
+    await admin.getByRole('button',{name:'Restore as draft'}).waitFor();
+    assert.equal((await catalogRequest()).templates.some(row=>row.published.name==='Shubha Dwaram'),true);
+    console.log('Passed: 13 MiB Gruhapravesham upload, embedded media/editor detection, iframe isolation, replacement, rollback, publication and recoverable deletion.');
+  }
   assert.deepEqual(errors,[]);
   console.log('Passed: Pages routes, real local D1/R2, signed test JWT, browser draft/preview/publish/download/unpublish, reload, mobile, classic editor and bundled demo.');
 } finally {

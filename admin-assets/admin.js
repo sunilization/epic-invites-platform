@@ -169,6 +169,11 @@ function templateForm(record) {
   const draft = record?.draft ?? { category: state.categories[0]?.id, price: 0, discount: null, free: true };
   const form = element('form', undefined, content, { id: 'template-form' });
   element('h2', record ? draft.name : 'New template', form);
+  const format = record ? null : field(form, 'Template format', 'kind', undefined, { tag: 'select' });
+  if (format) {
+    element('option', 'Upload invitation HTML', format, { value: 'uploaded' });
+    element('option', 'Classic customer editor', format, { value: 'classic' });
+  }
   const controls = element('div', undefined, form, { className: 'controls' });
   const action = (label, code) => button(controls, label, () => run(async () => {
     const result = await request('POST', { action: code, id: record.id, revision: record.revision });
@@ -178,9 +183,10 @@ function templateForm(record) {
     action('Duplicate', 'duplicate');
     if (record.archived) {
       action('Restore as draft', 'restore');
+      versionPanel(record);
       return;
     }
-    action('Archive', 'archive');
+    action('Delete from storefront', 'archive');
     if (record.published) action('Unpublish', 'unpublish');
   }
   field(form, 'Template name', 'name', draft.name, { props: { required: true, maxLength: 100 } });
@@ -204,12 +210,18 @@ function templateForm(record) {
   const hint = element('p', record ?
     (draft.featured ? 'Publishing will list this template on the homepage and in its collection.' :
       'Publishing will list this template in its collection. Select Featured on homepage to show it there as well.') :
-    'Save the draft first. You can publish it after it is saved.', form, { id: 'publish-hint' });
+    'Save the draft to open the HTML and cover upload controls.', form, { id: 'publish-hint' });
   hint.setAttribute('aria-live', 'polite');
   const publish = record && button(buttons, 'Publish saved draft', () => run(
     () => request('POST', { action: 'publish', id: record.id, revision: record.revision }),
     draft.featured ? 'Published to the homepage and its collection.' : 'Published to its collection.', 'Publishing the saved draft…'));
-  if (publish) publish.setAttribute('aria-describedby', hint.id);
+  if (publish) {
+    publish.setAttribute('aria-describedby', hint.id);
+    if (draft.kind === 'uploaded' && !draft.html) {
+      publish.disabled = true;
+      hint.textContent = 'Upload an invitation HTML file before publishing.';
+    }
+  }
   form.addEventListener('input', () => {
     if (publish) publish.disabled = true;
     hint.textContent = 'You have unsaved changes. Save the draft before publishing.';
@@ -223,57 +235,93 @@ function templateForm(record) {
       const data = form.elements;
       const result = await request('POST', {
         action: record ? 'save' : 'create', id: record?.id, revision: record?.revision,
+        ...(format ? { kind: format.value } : {}),
         name: data.name.value, category: category.value, description: data.description.value,
         free: free.checked, featured: data.featured.checked, price: free.checked ? 0 : Math.round(price.valueAsNumber * 100),
         discount: free.checked || !discount.value ? null : Math.round(discount.valueAsNumber * 100), position: data.position.valueAsNumber,
       });
       selected = result.id;
-    }, 'Draft saved. The storefront is unchanged until you publish.', 'Saving draft…');
+    }, 'Draft saved. The storefront is unchanged until you publish.', 'Saving draft…').then(() => {
+      if (!record) document.getElementById('template-media')?.scrollIntoView();
+    });
   });
-  if (record) mediaPanel(record);
+  if (record) { mediaPanel(record); versionPanel(record); }
 }
 
 function mediaPanel(record) {
   const draft = record.draft;
-  const panel = element('section', undefined, content, { className: 'card' });
-  element('h2', 'Draft preview and media', panel);
-  element('h3', draft.name, panel);
-  element('p', draft.description, panel);
-  element('p', draft.free ? 'Free' : money(draft.discount ?? draft.price), panel);
-  const base = '/api/admin/media/' + record.id + '/';
+  const panel = element('section', undefined, content, { className: 'card', id: 'template-media' });
+  element('h2', 'Upload invitation files', panel);
+  if (!state.uploads) {
+    element('p', 'Upload storage is unavailable for this environment.', panel);
+  } else {
+    for (const [type, label, accept, max] of [
+      ['html', 'Invitation HTML', '.html,.htm,text/html', 24],
+      ['thumbnail', 'Cover thumbnail', 'image/png,image/jpeg,image/webp', 2],
+    ]) {
+      if (type === 'html' && draft.kind === 'heritage') continue;
+      const input = field(panel, label, type, undefined, { props: { type: 'file', accept } });
+      const verb = draft[type] ? 'Replace ' : 'Upload ';
+      button(panel, verb + label.toLowerCase(), () => {
+        const file = input.files[0];
+        if (!file) return showStatus('Select a file first.', 'error');
+        if (!file.size || file.size > max * 1024 * 1024) {
+          return showStatus(label + ' must be nonempty and no larger than ' + max + ' MiB.', 'error');
+        }
+        const search = new URLSearchParams({ id: record.id, type, revision: record.revision });
+        run(() => request('PUT', file, '?' + search, type === 'html' ? 'text/html' : file.type),
+          label + ' saved to draft.', 'Uploading ' + label.toLowerCase() + '…');
+      });
+      element('p', 'Up to ' + max + ' MiB.', panel);
+    }
+  }
+  element('h2', 'Draft preview and editor compatibility', panel);
+  const base = '/api/admin/media/' + encodeURIComponent(record.id) + '/';
   if (draft.thumbnail) element('img', undefined, panel, { src: base + 'thumbnail', alt: draft.name, className: 'thumb' });
   if (draft.html) {
-    const preview = element('iframe', undefined, panel, { title: 'Draft invitation preview' });
-    preview.setAttribute('sandbox', '');
+    element('p', draft.embeddedEditor ?
+      'A built-in invitation editor was detected. Check its controls in the preview. It is separate from the Classic customer editor.' :
+      'Standalone HTML. The Classic customer editor cannot edit fields in this file.', panel);
+    const preview = element('iframe', undefined, panel, { title: 'Draft invitation preview', loading: 'lazy' });
+    preview.setAttribute('sandbox', draft.interactive ? 'allow-scripts' : '');
     preview.src = base + 'html';
+  } else if (draft.kind === 'uploaded') {
+    element('p', 'Upload HTML to preview the invitation. Embed images, audio and fonts in the file.', panel);
   } else {
     const url = draft.kind === 'heritage' ? '/preview.html' : '/?draftTheme=' + encodeURIComponent(draft.theme) + '#editor';
     element('a', 'Open the bundled design', panel, { href: url, target: '_blank', rel: 'noopener' });
   }
-  if (!state.uploads) {
-    element('p', 'Uploads · Not configured', panel);
-    return;
+}
+
+function versionPanel(record) {
+  const panel = element('section', undefined, content, { className: 'card' });
+  element('h2', 'Template version history', panel);
+  const entries = element('div', undefined, panel, { ariaLive: 'polite' });
+  async function showVersions(before) {
+    entries.textContent = 'Loading versions…';
+    try {
+      const params = new URLSearchParams({ history: record.id });
+      if (before) params.set('before', before);
+      const { versions, next } = await request('GET', undefined, '?' + params);
+      entries.replaceChildren();
+      table(entries, ['Version', 'Name', 'Date', 'State', ''], versions.map(version => [
+        version.revision, version.name, date(version.created_at),
+        version.archived ? 'Deleted from storefront' : version.published ? 'Published' : 'Draft',
+        cell => {
+          if (!record.archived && version.revision !== record.revision) {
+            button(cell, 'Restore version ' + version.revision + ' as draft', () => run(
+              () => request('POST', { action: 'rollback', id: record.id, revision: record.revision, version: version.revision }),
+              'Version restored to draft. Publish it to update the storefront.'
+            ));
+          }
+        },
+      ]));
+      if (next !== null) button(entries, 'Older versions', () => showVersions(next));
+    } catch (error) {
+      entries.textContent = error.message;
+    }
   }
-  for (const [type, label, accept] of [
-    ['thumbnail', 'Thumbnail', 'image/png,image/jpeg,image/webp'],
-    ['html', 'Invitation HTML', '.html,.htm,text/html'],
-  ]) {
-    if (type === 'html' && draft.kind === 'heritage') continue;
-    const input = field(panel, label, type, undefined, { props: { type: 'file', accept } });
-    button(panel, 'Upload ' + label.toLowerCase(), () => {
-      const file = input.files[0];
-      if (!file) {
-        statusLine.textContent = 'Select a file first.';
-        return;
-      }
-      if (file.size > 2 * 1024 * 1024) {
-        statusLine.textContent = 'Files must be 2 MiB or smaller.';
-        return;
-      }
-      const search = new URLSearchParams({ id: record.id, type, revision: record.revision });
-      run(() => request('PUT', file, '?' + search, type === 'html' ? 'text/html' : file.type), 'Media saved to draft.');
-    });
-  }
+  button(panel, 'View version history', () => showVersions());
 }
 
 function drawCategories() {

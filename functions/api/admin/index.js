@@ -48,7 +48,8 @@ async function audited(db, statement, actor, action, target, conflict = 'This re
     db.prepare('INSERT INTO epic_admin_audit(actor,action,target) SELECT ?,?,? WHERE changes() = 1')
       .bind(actor, action, target),
   ]);
-  if (result.meta.changes !== 1) throw new InputError(conflict, 409);
+  // D1 counts trigger writes in the result; each catalog statement directly targets one row.
+  if (!result.meta.changes) throw new InputError(conflict, 409);
 }
 
 async function template(db, id) {
@@ -82,12 +83,14 @@ async function draftFrom(db, input, current = {}) {
   if ((free && (price !== 0 || discount !== null)) || (!free && (price < 100 || discount >= price))) {
     throw new InputError('Enter a valid price and a discount below the regular price.');
   }
+  if (input.kind !== undefined && !['classic', 'uploaded'].includes(input.kind)) throw new InputError('Select a template format.');
   if (current.kind === 'heritage' && !free) throw new InputError('The Heritage Scroll demo must stay free.');
   return {
     name: string(input.name, 100, 1), description: string(input.description, 1500),
     category, free, price, discount, position: integer(input.position, 0, 100000), featured: input.featured,
-    kind: current.kind || 'classic', theme: current.theme || 'green',
+    kind: current.kind || input.kind || 'classic', theme: current.theme || 'green',
     thumbnail: current.thumbnail || null, html: current.html || null,
+    ...(current.interactive ? { interactive: true, embeddedEditor: Boolean(current.embeddedEditor) } : {}),
   };
 }
 
@@ -107,10 +110,22 @@ async function activity(db) {
   };
 }
 
-export async function onRequestGet({ env, data }) {
+export async function onRequestGet({ env, data, request }) {
   if (!env.CATALOG_DB) return json({ error: 'Catalog database is not configured.' }, 503);
   try {
     const db = env.CATALOG_DB;
+    const params = request ? new URL(request.url).searchParams : new URLSearchParams();
+    if (params.has('history')) {
+      const id = params.get('history');
+      const record = await template(db, id);
+      const before = params.has('before') ? integer(Number(params.get('before')), 1, Number.MAX_SAFE_INTEGER) : record.revision + 1;
+      const { results } = await db.prepare(
+        'SELECT revision,created_at,archived,published IS NOT NULL AS published,' +
+        "json_extract(draft,'$.name') AS name FROM epic_template_versions WHERE template_id=? AND revision<? ORDER BY revision DESC LIMIT 21"
+      ).bind(id, before).all();
+      const versions = results.slice(0, 20);
+      return json({ versions, next: results.length > 20 ? versions.at(-1).revision : null });
+    }
     const [catalog, audit, history, testCheckout, liveCheckoutRevenue] = await Promise.all([
       listCatalog(db, true),
       db.prepare('SELECT created_at, actor, action, target FROM epic_admin_audit ORDER BY id DESC LIMIT 100').all(),
@@ -125,6 +140,7 @@ export async function onRequestGet({ env, data }) {
       ...catalog, ...history, testCheckout, liveCheckoutRevenue, audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
     });
   } catch (error) {
+    if (error instanceof InputError) return json({ error: error.message }, error.status);
     console.error('Admin catalog read failed', error.name);
     return json({ error: 'Catalog database is unavailable. Check the binding and migration.' }, 503);
   }
@@ -170,13 +186,23 @@ export async function onRequestPost({ request, env, data }) {
         .bind(newId, JSON.stringify(record)), data.admin, action, newId, 'A template with that name already exists in the category.');
       return json({ id: newId, revision: 1, publicationStatus: 'unpublished' }, 201);
     }
-    if (!['save', 'publish', 'unpublish', 'archive', 'restore'].includes(action)) throw new InputError('Unknown action.');
+    if (!['save', 'publish', 'unpublish', 'archive', 'restore', 'rollback'].includes(action)) throw new InputError('Unknown action.');
     const row = await template(db, id);
     const revision = integer(input.revision, 1, Number.MAX_SAFE_INTEGER);
     if (row.revision !== revision) throw new InputError('This invitation changed. Refresh and try again.', 409);
     if (row.archived && action !== 'restore') throw new InputError('Restore this invitation before editing or publishing.', 409);
     const current = JSON.parse(row.draft);
-    const draft = action === 'save' ? JSON.stringify(await draftFrom(db, input, current)) : row.draft;
+    let draft = action === 'save' ? JSON.stringify(await draftFrom(db, input, current)) : row.draft;
+    if (action === 'rollback') {
+      const from = integer(input.version, 1, revision - 1);
+      const saved = await db.prepare('SELECT draft FROM epic_template_versions WHERE template_id=? AND revision=?')
+        .bind(id, from).first();
+      if (!saved) throw new InputError('Template version not found.', 404);
+      draft = saved.draft;
+    }
+    if (action === 'publish' && current.kind === 'uploaded' && !current.html) {
+      throw new InputError('Upload an invitation HTML file before publishing.');
+    }
     let published = row.published;
     if (action === 'publish') published = draft;
     if (action === 'unpublish' || action === 'archive') published = null;
@@ -202,12 +228,16 @@ function uploadType(request, bytes, type) {
     let source;
     try { source = decoder.decode(bytes); } catch { throw new InputError('Use a UTF-8 HTML file.'); }
     if (!/^\s*(?:<!doctype html\s*>\s*)?<html(?:\s|>)/i.test(source)) throw new InputError('Upload a full HTML document.');
-    return 'text/html';
+    return {
+      contentType: 'text/html',
+      embeddedEditor: /<dialog\b[^>]*\bid=["']invite-editor["']/i.test(source) &&
+        /<script\b[^>]*\bid=["']editor-code["']/i.test(source),
+    };
   }
   const matches = (offset, signature) => signature.every((byte, index) => bytes[index + offset] === byte);
-  if (contentType === 'image/png' && matches(0, [137,80,78,71,13,10,26,10])) return contentType;
-  if (contentType === 'image/jpeg' && matches(0, [255,216,255])) return contentType;
-  if (contentType === 'image/webp' && matches(0, [82,73,70,70]) && matches(8, [87,69,66,80])) return contentType;
+  if (contentType === 'image/png' && matches(0, [137,80,78,71,13,10,26,10])) return { contentType };
+  if (contentType === 'image/jpeg' && matches(0, [255,216,255])) return { contentType };
+  if (contentType === 'image/webp' && matches(0, [82,73,70,70]) && matches(8, [87,69,66,80])) return { contentType };
   throw new InputError('Select a PNG, JPEG, or WebP image.', 415);
 }
 
@@ -226,12 +256,14 @@ export async function onRequestPut({ request, env, data }) {
     if (row.archived || row.revision !== revision) throw new InputError('This invitation changed. Refresh and try again.', 409);
     const draft = JSON.parse(row.draft);
     if (type === 'html' && draft.kind === 'heritage') throw new InputError('The bundled Heritage Scroll editor requires its original template.');
-    const bytes = await readLimited(request, 2 * 1024 * 1024);
-    const contentType = uploadType(request, bytes, type);
+    const bytes = await readLimited(request, (type === 'html' ? 24 : 2) * 1024 * 1024);
+    const { contentType, embeddedEditor } = uploadType(request, bytes, type);
     const objectKey = 'catalog/' + id + '/' + key();
-    await bucket.put(objectKey, bytes, { httpMetadata: { contentType } });
+    await bucket.put(objectKey, bytes, { httpMetadata: { contentType },
+      ...(type === 'html' ? { customMetadata: { interactive: '1' } } : {}),
+    });
     draft[type] = objectKey;
-    if (type === 'html') draft.kind = 'uploaded';
+    if (type === 'html') Object.assign(draft, { kind: 'uploaded', interactive: true, embeddedEditor });
     try {
       await audited(db, db.prepare('UPDATE epic_templates SET draft=?,revision=revision+1 WHERE id=? AND revision=?')
         .bind(JSON.stringify(draft), id, revision), data.admin, 'upload-' + type, id);

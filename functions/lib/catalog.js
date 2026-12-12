@@ -63,10 +63,27 @@ export async function readLimited(request, limit) {
   return result;
 }
 
-export function frameDocument(source) {
-  const escaped = source.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; frame-src about:; base-uri \'none\'; form-action \'none\'">' +
+export function invitationPolicy(interactive = false) {
+  const media = interactive ? " script-src 'unsafe-inline'; media-src data: blob:; font-src data:; img-src data: blob:;" : ' img-src data:;';
+  return "default-src 'none'; style-src 'unsafe-inline'; frame-src about:; base-uri 'none'; form-action 'none';" + media;
+}
+
+function escapeFrameSource(source) {
+  return source.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+export function frameDocument(source, { interactive = false, downloads = false } = {}) {
+  const flags = interactive ? 'allow-scripts' + (downloads ? ' allow-downloads' : '') : '';
+  const policy = invitationPolicy(interactive);
+  const prefix = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
     '<title>Invitation</title><style>body{margin:0}iframe{width:100%;height:100dvh;border:0;display:block}</style>' +
-    '<iframe title="Invitation" sandbox srcdoc="' + escaped + '"></iframe></html>';
+    '<iframe title="Invitation" sandbox="' + flags + '" srcdoc="';
+  const suffix = '"></iframe></html>';
+  if (typeof source === 'string') return prefix + escapeFrameSource(source) + suffix;
+  return source.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
+    start(controller) { controller.enqueue(prefix); },
+    transform(chunk, controller) { controller.enqueue(escapeFrameSource(chunk)); },
+    flush(controller) { controller.enqueue(suffix); },
+  })).pipeThrough(new TextEncoderStream());
 }

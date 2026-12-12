@@ -1,4 +1,4 @@
-import { InputError, readLimited, validId } from './catalog.js';
+import { InputError, invitationPolicy, readLimited, validId } from './catalog.js';
 
 export async function checkoutBody(request, limit = 16 * 1024) {
   if (request.headers.get('Origin') !== new URL(request.url).origin) throw new InputError('Request origin denied.', 403);
@@ -35,12 +35,12 @@ export function classicDraft(input) {
   return draft;
 }
 
-export function htmlAttachment(source) {
+export function htmlAttachment(source, interactive = false) {
   return new Response(source, { headers: {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Disposition': 'attachment; filename="epic-invite.html"',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-src about:; base-uri 'none'; form-action 'none'",
+    'Content-Security-Policy': (interactive ? '' : 'sandbox; ') + invitationPolicy(interactive) + " frame-ancestors 'none';",
   } });
 }

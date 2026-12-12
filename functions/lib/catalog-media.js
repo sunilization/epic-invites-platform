@@ -1,5 +1,5 @@
 import { countFreeDownload } from './checkout-activity.js';
-import { frameDocument, json, validId } from './catalog.js';
+import { frameDocument, invitationPolicy, json, validId } from './catalog.js';
 
 export async function serveMedia(context, admin = false) {
   const { env, params } = context;
@@ -15,15 +15,16 @@ export async function serveMedia(context, admin = false) {
   const asset = await env.CATALOG_MEDIA.get(record[type]);
   if (!asset) return json({ error: 'Media not found.' }, 404);
   if (type === 'html') {
-    const source = frameDocument(await asset.text());
-    const download = new URL(context.request.url).searchParams.has('download');
+    const download = !admin && new URL(context.request.url).searchParams.has('download');
+    const interactive = record.interactive === true && asset.customMetadata?.interactive === '1';
+    const source = frameDocument(asset.body, { interactive, downloads: !admin });
     if (download && !admin) await countFreeDownload(env.CATALOG_DB, id).catch(() => {});
     return new Response(source, { headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-src about:; base-uri 'none'; form-action 'none'",
+      'Content-Security-Policy': (interactive ? '' : 'sandbox; ') + invitationPolicy(interactive) + (admin ? " frame-ancestors 'self';" : " frame-ancestors 'none';"),
       ...(download ? { 'Content-Disposition': 'attachment; filename="invitation.html"' } : {}),
     } });
   }
