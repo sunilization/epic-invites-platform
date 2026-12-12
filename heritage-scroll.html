@@ -130,6 +130,21 @@ h2{font-family:var(--pf);font-weight:500;font-size:30px;margin-bottom:6px}
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .mus{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:40;width:42px;height:42px;border-radius:50%;border:0;background:var(--w);color:var(--g2);font-size:16px;box-shadow:0 4px 12px rgba(0,0,0,.3);display:none}
 #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:var(--w);color:var(--g2);font-size:12px;padding:10px 18px;border-radius:20px;z-index:70;opacity:0;transition:.4s;pointer-events:none}
+@media(max-width:430px){
+ .sec{padding-inline:16px}
+ #hero{height:auto;max-height:none;min-height:100svh;gap:14px;padding:48px 16px 32px}
+ #hero .nm{max-width:100%;overflow-wrap:anywhere}
+ .book{width:min(55vw,270px)}
+ .front .t{text-align:center;padding-inline:10px}
+ .cd{width:min(100%,286px);gap:8px}
+ .cd div{width:auto;flex:1;min-width:0}
+ .car{isolation:isolate;overflow:clip}
+ .rec,.map{max-inline-size:100%}
+}
+@media(prefers-reduced-motion:reduce){
+ .rose img,.str div,.arrow,.fing,.sc svg,.sp,.route,.pin{animation:none}
+ .book,.front,.rv,.paper,.fl{transition-duration:.01ms;transition-delay:0s}
+}
 </style>
 </head>
 <body class="lock">
@@ -147,7 +162,7 @@ h2{font-family:var(--pf);font-weight:500;font-size:30px;margin-bottom:6px}
 <div class="rose r1"><img id="ro1" alt=""></div>
 <div class="rose r2"><img id="ro2" alt=""></div>
 <button class="mus" id="mus" aria-label="Play or pause music">&#9835;</button>
-<audio id="weddingSong" src="/Mangal-Rang-Ramayana-320-Kbps.mp3" preload="auto" loop playsinline></audio>
+<audio id="weddingSong" src="/Mangal-Rang-Ramayana-320-Kbps.mp3" preload="none" loop playsinline></audio>
 <div id="toast"></div>
 
 <main>
@@ -266,7 +281,7 @@ document.querySelectorAll('[data-b]').forEach(function(e){e.innerHTML=E(V[e.data
 function typeName(el,txt){var i=0;(function n(){if(i>=txt.length)return;var s=document.createElement('span');s.textContent=txt[i++];el.appendChild(s);setTimeout(n,140)})()}
 
 /* petals + confetti */
-function burst(n,conf){for(var i=0;i<n;i++){var p=document.createElement('div');p.className='pt';
+function burst(n,conf){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;if(matchMedia('(max-width:430px)').matches)n=Math.ceil(n/2);for(var i=0;i<n;i++){var p=document.createElement('div');p.className='pt';
  var w=conf?6+Math.random()*5:10+Math.random()*8;p.style.cssText+='left:'+Math.random()*100+'vw;width:'+w+'px;height:'+(conf?w*1.6:w*1.3)+'px;background:'+(conf?['#c9a24b','#6e1f2f','#f3d9d6','#e8d29a'][i%4]:'radial-gradient(#f9c6cd,#d96a85)')+';border-radius:'+(conf?'1px':'60% 0 60% 0')+';--x:'+(Math.random()*120-60)+'px;--r:'+(Math.random()*720)+'deg;animation-duration:'+(2.6+Math.random()*2.4)+'s;animation-delay:'+Math.random()*.9+'s';
  document.body.appendChild(p);(function(q){setTimeout(function(){q.remove()},6500)})(p)}}
 
@@ -345,6 +360,7 @@ function carousel(el,dotsEl,items){
  el.addEventListener('pointerdown',function(e){drag=true;x0=e.clientX;p0=pos;w=el.clientWidth||320;cancelAnimationFrame(raf)});
  addEventListener('pointermove',function(e){if(!drag)return;pos=p0-(e.clientX-x0)/(w*.55);if(pos-p0>1)pos=p0+1;if(p0-pos>1)pos=p0-1;render()});
  addEventListener('pointerup',function(){if(!drag)return;drag=false;var m=pos-p0;go(p0+(m>.12?1:m<-.12?-1:0))});
+ addEventListener('pointercancel',function(){if(!drag)return;drag=false;go(p0)});
  items.forEach(function(it,i){it.addEventListener('click',function(){if(Math.abs(pos-p0)<.05){var d=i-Math.round(pos);d=((d+n/2)%n+n)%n-n/2;if(d)go(Math.round(pos)+d)}})});
  render()}
 try{

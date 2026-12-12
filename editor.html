@@ -182,10 +182,11 @@ function buildHTML(){
  let html=template, cfg=getConfig();
  html=html.replace(/\/\*CFG\*\/var C=.*?;\/\*END\*\//s,()=> '/*CFG*/var C='+JSON.stringify(cfg).replaceAll('<', '\\u003c')+';/*END*/');
  if(/[\u0c00-\u0c7f]/u.test(cfg.groom + cfg.bride + cfg.vn + cfg.cl)) html=html.replace('<html lang="en">','<html lang="te">');
- // When the customer uploads a song, disable the template's built-in generated instrumental.
+ // The template's opening gesture and music control should use the selected track.
  if(songData){
-  html=html.replace('/* music: soft generated instrumental */','window.__epicCustomSongMode=true; /* music: soft generated instrumental */');
-  html=html.replace('function startMusic(){try{','function startMusic(){if(window.__epicCustomSongMode)return;try{');
+  html=html.replace('<audio id="weddingSong" src="/Mangal-Rang-Ramayana-320-Kbps.mp3"',
+   ()=>'<audio id="weddingSong" src="'+esc(songData)+'"');
+  html=html.replace('weddingSong.volume=.62;',()=> 'weddingSong.volume='+Number($('volume').value)+';');
  }
  // Disable the template's delayed typewriter append; the editor owns live name updates.
  html=html.replace("typeName($('#gn'),C.groom);setTimeout(function(){typeName($('#bn'),C.bride)},C.groom.length*140+500);", "document.getElementById('gn').textContent=C.groom;document.getElementById('bn').textContent=C.bride;");
@@ -197,10 +198,6 @@ function buildHTML(){
  (reordered?'main{display:flex;flex-direction:column}'+orderedSections.map((section,index)=>`#${section.id}{order:${index}}`).join(''):'')+
  storySlides.map((sl,i)=>`.car#car2 .it:nth-child(${i+1}) .ph img{object-fit:cover;transform:scale(${sl.tune.zoom});object-position:${sl.tune.x}% ${sl.tune.y}%}`).join('')+'</style>';
  html=html.replace('</head>',style+'</head>');
- if(songData){
- const audio=`<audio id="epicCustomSong" src="${esc(songData)}" preload="auto" loop></audio><script>(function(){var a=document.getElementById('epicCustomSong'),b=document.getElementById('mus');if(!a||!b)return;a.volume=${+$('volume').value};b.onclick=function(e){e.preventDefault();e.stopImmediatePropagation();if(a.paused){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){b.textContent='♫'})}else{a.pause();b.textContent='♫'}};document.getElementById('cover').addEventListener('click',function(){a.play().then(function(){b.textContent='Ⅱ'}).catch(function(){})},{once:true});})();<\/script>`;
- html=html.replace('</body>',audio+'</body>');
- }
  const bridge = `<script>
  window.addEventListener('message',function(ev){
   var d=ev.data;if(!d||d.type!=='EPIC_INVITE_LIVE_UPDATE')return;
@@ -214,7 +211,7 @@ function buildHTML(){
   if(c.photos){var cards=document.querySelectorAll('#car2 .it');c.photos.forEach(function(src,i){var ph=cards[i]&&cards[i].querySelector('.ph');if(!ph)return;var img=ph.querySelector('img');if(src){if(!img){img=document.createElement('img');img.alt='';ph.insertBefore(img,ph.firstChild)}img.src=src;img.style.objectFit='cover';var z=(d.slideTunes&&d.slideTunes[i])||{zoom:1,x:50,y:50};img.style.transform='scale('+z.zoom+')';img.style.objectPosition=z.x+'% '+z.y+'%'}else if(img)img.remove();var title=ph.querySelector('span'),sub=ph.querySelector('small');if(title)title.textContent=(c.story[i]||[])[0]||'';if(sub)sub.textContent=(c.story[i]||[])[1]||'';})}
   var st=document.getElementById('epic-live-photo-style');if(!st){st=document.createElement('style');st.id='epic-live-photo-style';document.head.appendChild(st)}
   st.textContent=(d.slideTunes||[]).map(function(p,i){return '#car2 .it:nth-child('+(i+1)+') .ph img{object-fit:cover;transform:scale('+p.zoom+');object-position:'+p.x+'% '+p.y+'%}'}).join('');
-  if(d.songData){var a=document.getElementById('epicCustomSong');if(!a){a=document.createElement('audio');a.id='epicCustomSong';a.loop=true;a.src=d.songData;document.body.appendChild(a)}a.volume=d.volume==null?.35:d.volume;var b=document.getElementById('mus');if(b&&!b.dataset.epicBound){b.dataset.epicBound='1';b.addEventListener('click',function(e){e.stopImmediatePropagation();if(a.paused)a.play().catch(function(){});else a.pause() },true)}}
+  if(d.songData){var a=document.getElementById('weddingSong');if(a){if(a.getAttribute('src')!==d.songData)a.src=d.songData;a.volume=d.volume==null?.35:d.volume;}}
  });
  <\/script>`;
  html=html.replace('</body>',bridge+'</body>');

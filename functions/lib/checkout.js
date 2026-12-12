@@ -157,7 +157,7 @@ export async function createOrder(request, env, mode) {
   }
   if (input.confirmedAmount !== amount) return json({ error: 'Confirm the current price before paying.', amount, currency: 'INR' }, 409);
 
-  const classic = item.kind === 'classic' ? exportHTML(classicDraft(input.draft)) : null;
+  const classic = item.kind === 'classic' ? exportHTML(classicDraft(input.draft), { theme: item.theme }) : null;
   const artifact = classic === null ? item.html : 'checkout/' + hash + '.html';
   const reserved = await db.prepare(
     "INSERT OR IGNORE INTO epic_checkout_attempts(attempt_hash,template_id,revision,amount,currency,artifact_key,state) VALUES (?,?,?,?,'INR',?,'creating')"
