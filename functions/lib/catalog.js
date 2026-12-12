@@ -72,13 +72,19 @@ function escapeFrameSource(source) {
   return source.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-export function frameDocument(source, { interactive = false, downloads = false } = {}) {
+export function frameDocument(source, { interactive = false, downloads = false, branded = false, sharePreview = false } = {}) {
   const flags = interactive ? 'allow-scripts allow-forms' + (downloads ? ' allow-downloads' : '') : '';
   const policy = invitationPolicy(interactive);
+  const preview = sharePreview ?
+    '<meta property="og:title" content="You are invited"><meta property="og:type" content="website">' +
+    '<meta property="og:description" content="Open to view your invitation.">' +
+    '<meta property="og:image" content="https://epicinvites.co.in/assets/invitation-share.jpg">' +
+    '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' : '';
+  const credit = branded ? '<footer style="padding:12px;text-align:center;background:#451321;color:#f4d899;font:12px Georgia;letter-spacing:2px">EPIC INVITES</footer>' : '';
   const prefix = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
-    '<title>Invitation</title><style>body{margin:0}iframe{width:100%;height:100dvh;border:0;display:block}</style>' +
-    '<iframe title="Invitation" sandbox="' + flags + '" srcdoc="';
+    preview + '<title>Invitation</title><style>body{margin:0}iframe{width:100%;height:100dvh;border:0;display:block}</style>' +
+    credit + '<iframe title="Invitation" sandbox="' + flags + '" srcdoc="';
   const suffix = '"></iframe></html>';
   if (typeof source === 'string') return prefix + escapeFrameSource(source) + suffix;
   return source.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({

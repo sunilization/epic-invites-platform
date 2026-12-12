@@ -17,7 +17,7 @@ export async function serveMedia(context, admin = false) {
   if (type === 'html') {
     const download = !admin && new URL(context.request.url).searchParams.has('download');
     const interactive = record.interactive === true && asset.customMetadata?.interactive === '1';
-    const source = frameDocument(asset.body, { interactive, downloads: !admin });
+    const source = frameDocument(asset.body, { interactive, downloads: !admin, branded: !admin && record.free });
     if (download && !admin) await countFreeDownload(env.CATALOG_DB, id).catch(() => {});
     return new Response(source, { headers: {
       'Content-Type': 'text/html; charset=utf-8',

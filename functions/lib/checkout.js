@@ -381,7 +381,7 @@ export async function viewInvitationLink(request, env) {
   }
   const order = await verifiedOrder(env, match[1]);
   const { source, interactive } = await invitationArtifact(env, order);
-  return new Response(frameDocument(source, { interactive }), { headers: {
+  return new Response(frameDocument(source, { interactive, sharePreview: true }), { headers: {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'private, no-store',
     'Referrer-Policy': 'no-referrer',

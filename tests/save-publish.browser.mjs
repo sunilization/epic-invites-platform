@@ -222,6 +222,7 @@ try {
   assert.equal(exported.suggestedFilename(),'epic-invites-custom-invitation.html');
   const exportedHtml = await readFile(await exported.path(),'utf8');
   assert.match(exportedHtml, /<html lang="te">/);
+  assert.match(exportedHtml, /<footer[^>]*>EPIC INVITES<\/footer>/);
   assert.match(exportedHtml, /కృష్ణ.*లీల/);
   assert.match(exportedHtml, /#std\{display:none!important\}/);
   assert.match(exportedHtml, /#fest\{display:none!important\}/);

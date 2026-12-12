@@ -188,7 +188,9 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   assert.equal(publicRecord.thumbnail, true);
   assert.equal(publicRecord.html, undefined);
   assert.equal((await readMedia('thumbnail')).headers.get('content-type'), 'image/png');
-  assert.match((await readMedia('html')).headers.get('content-disposition'), /attachment/);
+  const freeMedia = await readMedia('html');
+  assert.match(freeMedia.headers.get('content-disposition'), /attachment/);
+  assert.match(await freeMedia.text(), /EPIC INVITES/);
   assert.equal((await post({ action: 'save', id, revision: 3, ...details })).status, 409);
   assert.equal((await post({ action: 'save', id, revision: 4, ...details, name: 'Rose garden', free: false, price: 24900, discount: 19900 })).status, 200);
   assert.equal((await publicCatalog()).templates.find(row => row.id === id).published.name, 'Garden');
@@ -279,7 +281,9 @@ test('classic free export requires a published free item and preserves Telugu', 
   await db.prepare("UPDATE epic_templates SET published=json_set(published, '$.free', json('true')) WHERE id='wedding-1'").run();
   const result = await exportDraft();
   assert.equal(result.status, 200);
-  assert.match(await result.text(), /lang="te".*కృష్ణ.*హైదరాబాద్/s);
+  const freeHtml = await result.text();
+  assert.match(freeHtml, /lang="te".*కృష్ణ.*హైదరాబాద్/s);
+  assert.match(freeHtml, /EPIC INVITES/);
   await db.prepare("UPDATE epic_templates SET archived=1 WHERE id='wedding-1'").run();
   assert.equal((await exportDraft()).status, 404);
 });
@@ -467,12 +471,17 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   const invite = await view(sharedUrl);
   assert.equal(invite.status, 200);
   assert.equal(invite.headers.get('referrer-policy'), 'no-referrer');
-  assert.match(await invite.text(), /కృష్ణ/);
+  const sharedHtml = await invite.text();
+  assert.match(sharedHtml, /కృష్ణ/);
+  assert.match(sharedHtml, /og:image[^>]+invitation-share[.]jpg/);
+  assert.doesNotMatch(sharedHtml, /EPIC INVITES/);
   assert.equal((await view(sharedUrl + '0')).status, 404);
 
   const file = await call(paidDownload, 'paid-download', { attemptToken });
   assert.equal(file.status, 200);
-  assert.match(await file.text(), /కృష్ణ/);
+  const paidHtml = await file.text();
+  assert.match(paidHtml, /కృష్ణ/);
+  assert.doesNotMatch(paidHtml, /EPIC INVITES/);
   assert.equal((await env.CATALOG_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_attempts').first()).count, 0);
   assert.equal((await env.LIVE_CHECKOUT_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_attempts').first()).count, 1);
   function refundWebhook(id, amount) {
