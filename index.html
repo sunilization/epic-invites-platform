@@ -183,14 +183,14 @@ footer .policy-links[hidden]{display:none}footer .policy-links{display:flex;just
         <div class="payment-kicker">YOUR INVITATION</div>
         <div class="payment-price">₹199 <span>one-time</span></div>
         <p>Personalise your design and preview it before saving your draft.</p>
-        <div class="payment-safe">🔒 Secure checkout · Download after verified payment</div>
+        <div class="payment-safe">🔒 Secure checkout · View invitation after verified payment</div>
         <div class="note" style="margin-top:8px">Paid checkout is currently unavailable. You can save your draft and return later.</div>
       </div>
 
       <div class="policy-consent" id="editorPolicyConsent" hidden></div>
-      <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Download</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
+      <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Unlock Invitation</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
       <div class="editor-actions" id="paidSharing" hidden></div>
-      <p class="note" id="exportNote">Your draft is saved in this browser on this device. Paid downloads are currently unavailable.</p>
+      <p class="note" id="exportNote">Your draft is saved in this browser on this device. Paid invitations are currently unavailable.</p>
     </section>
     <section class="preview-shell">
       <div class="preview-top"><strong>YOUR LIVE INVITATION PREVIEW</strong><span>Updates as you edit</span></div>
@@ -298,7 +298,7 @@ function checkoutModeForCatalog() {
   return 'test';
 }
 
-const verifiedPurchases = new Set();
+const verifiedPurchases = new Map();
 
 function checkoutActions(id) {
   const mode = checkoutModeForCatalog();
@@ -306,7 +306,7 @@ function checkoutActions(id) {
   const tokenKey = 'epic-' + mode + '-checkout:' + id;
   const canRecover = Boolean(managedCatalog?.[mode + 'CheckoutRecovery'] && sessionStorage.getItem(tokenKey));
   const unlocked = verifiedPurchases.has(tokenKey);
-  const label = unlocked ? 'Download HTML' : canPay ? (mode === 'live' ? 'Pay & Unlock Invitation' : 'Test Pay & Unlock Invitation') : 'Check payment & download';
+  const label = unlocked ? 'Open Invitation' : canPay ? (mode === 'live' ? 'Pay & Unlock Invitation' : 'Test Pay & Unlock Invitation') : 'Check payment & view invitation';
   return { mode, canPay, canRecover, label, tokenKey, unlocked };
 }
 
@@ -367,13 +367,13 @@ function drawEditorPrice() {
     return;
   }
   if (canRecover) {
-    $('exportNote').textContent = 'New payments are paused. Check your existing payment to download your invitation.';
+    $('exportNote').textContent = 'New payments are paused. Check your existing payment to view your invitation.';
     return;
   }
-  $('exportNote').textContent = canPay ? (checkout.mode === 'live' ? 'Pay securely with Razorpay. Your HTML unlocks after payment verification.' :
+  $('exportNote').textContent = canPay ? (checkout.mode === 'live' ? 'Pay securely with Razorpay. Your hosted invitation unlocks after payment verification.' :
     'Razorpay test mode. No money will be charged.') : item?.free ?
     'Your draft is saved in this browser on this device.' :
-    'Your draft is saved in this browser on this device. Paid downloads are currently unavailable.';
+    'Your draft is saved in this browser on this device. Paid invitations are currently unavailable.';
 }
 function drawManagedCategories() {
   categoryGrid.replaceChildren();
@@ -452,7 +452,7 @@ function drawManagedTemplates(items, grid) {
               button.disabled = false;
             }
             if (checkoutActions(id).unlocked && !actions.querySelector('.paid-share-actions')) {
-              button.textContent = 'Download HTML';
+              button.textContent = 'Open Invitation';
               const sharing = catalogNode('div', null, actions, 'paid-share-actions');
               addSharingControls(sharing, checkoutActions(id));
             }
@@ -616,31 +616,39 @@ function loadRazorpay() {
 }
 
 function addSharingControls(parent, checkout) {
-  for (const label of ['Copy Invitation Link', 'Share on WhatsApp']) {
-    const button = catalogNode('button', label, parent, 'small-btn');
-    button.addEventListener('click', async () => {
-      button.disabled = true;
-      try {
-        if (!window.confirm('Anyone with this link can see the invitation details until 24 hours after payment. Continue?')) return;
-        const attemptToken = sessionStorage.getItem(checkout.tokenKey);
-        const response = await checkoutPost('invitation-link', { attemptToken });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not create the invitation link.');
-        const link = new URL(result.url);
-        if (link.origin !== location.origin || link.pathname !== '/api/invitation-link') throw new Error('Invalid invitation link.');
-        if (label === 'Copy Invitation Link') {
-          await navigator.clipboard.writeText(link.href);
-          toast('Invitation link copied.');
-        } else {
-          location.assign('https://wa.me/?text=' + encodeURIComponent(link.href));
-        }
-      } catch (error) {
-        toast(error.message);
-      } finally {
-        button.disabled = false;
-      }
-    });
-  }
+  const purchase = verifiedPurchases.get(checkout.tokenKey);
+  if (!purchase) return;
+  const { link, receipt } = purchase;
+  const confirmation = catalogNode('p', (receipt.test ? 'Test payment verified' : 'Payment verified') +
+    ' · ' + priceLabel(receipt.amount) + ' · Order ' + receipt.orderId, parent, 'note');
+  confirmation.setAttribute('role','status');
+  const copy = catalogNode('button','Copy Invitation Link',parent,'small-btn');
+  copy.addEventListener('click',async () => {
+    if (!window.confirm('Anyone with this link can view the invitation until 24 hours after payment. Continue?')) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('Invitation link copied.');
+    } catch {
+      window.prompt('Copy your invitation link',link);
+    }
+  });
+  const share = catalogNode('button','Share on WhatsApp',parent,'small-btn');
+  share.addEventListener('click',() => {
+    if (window.confirm('Anyone with this link can view the invitation until 24 hours after payment. Continue?')) {
+      location.assign('https://wa.me/?text=' + encodeURIComponent(link));
+    }
+  });
+  catalogNode('button','Save payment receipt',parent,'small-btn').addEventListener('click',() => {
+    const text = [
+      'EPIC INVITES',receipt.test ? 'Test payment receipt – no money charged' : 'Payment receipt',
+      'Order reference: ' + receipt.orderId,'Payment reference: ' + receipt.paymentId,
+      'Amount: ' + priceLabel(receipt.amount) + ' INR',
+      'Confirmed: ' + new Date(receipt.capturedAt * 1000).toISOString(),
+    ].join('\n');
+    const url = URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    Object.assign(document.createElement('a'),{href:url,download:'epic-invites-payment-receipt.txt'}).click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
 }
 
 async function startCheckout(id, item, draft, accepted = false) {
@@ -670,19 +678,24 @@ async function startCheckout(id, item, draft, accepted = false) {
       attemptToken = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
       sessionStorage.setItem(storageKey, attemptToken);
     }
-    const download = async () => {
-      const response = await checkoutPost('paid-download', { attemptToken });
+    const unlock = async () => {
+      const response = await checkoutPost('invitation-link', { attemptToken });
+      const result = await response.json();
       if (!response.ok) {
-        if ([403, 410].includes(response.status)) verifiedPurchases.delete(storageKey);
-        const result = await response.json();
-        throw new Error(result.error || 'The verified download is temporarily unavailable.');
+        if ([403,410].includes(response.status)) verifiedPurchases.delete(storageKey);
+        throw new Error(result.error || 'The hosted invitation is temporarily unavailable.');
       }
-      await saveInvitationFile(response);
-      verifiedPurchases.add(storageKey);
-      toast('Invitation downloaded.');
+      const url = new URL(result.url);
+      const receipt = result.receipt;
+      if (url.origin !== location.origin || url.pathname !== '/api/invitation-link' ||
+          !receipt || receipt.currency !== 'INR' || !Number.isSafeInteger(receipt.amount)) {
+        throw new Error('Invalid invitation confirmation.');
+      }
+      verifiedPurchases.set(storageKey,{link:url.href,receipt});
+      toast('Payment verified. Your invitation is ready.');
     };
     if (checkout.unlocked) {
-      await download();
+      location.assign(verifiedPurchases.get(storageKey).link);
       return;
     }
     if (recoveryOnly) {
@@ -690,7 +703,7 @@ async function startCheckout(id, item, draft, accepted = false) {
       const current = await status.json();
       if (!status.ok) throw new Error(current.error || 'Payment status is temporarily unavailable.');
       if (current.state !== 'captured') throw new Error('A captured payment has not been confirmed.');
-      await download();
+      await unlock();
       return;
     }
     const response = await checkoutPost('create-order', {
@@ -702,7 +715,7 @@ async function startCheckout(id, item, draft, accepted = false) {
       throw new Error(order.error || 'Checkout is temporarily unavailable.');
     }
     if (order.state === 'captured') {
-      await download();
+      await unlock();
       return;
     }
     if (order.state !== 'pending') throw new Error('Checkout is still being prepared. Please retry.');
@@ -711,9 +724,10 @@ async function startCheckout(id, item, draft, accepted = false) {
       const current = await status.json();
       if (!status.ok) throw new Error(current.error || 'Payment status is temporarily unavailable.');
       if (current.state === 'captured') {
-        await download();
+        await unlock();
         return;
       }
+      if (current.state === 'processing') throw new Error('Your payment is processing. Check its status again before retrying.');
       if (current.state !== 'pending') throw new Error('This checkout is no longer payable.');
     }
     if (!Number.isSafeInteger(order.amount) || order.amount < 100 || order.currency !== 'INR') {
@@ -729,7 +743,7 @@ async function startCheckout(id, item, draft, accepted = false) {
         key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
         name: 'EPIC INVITES', description: checkout.mode === 'live' ? item.name : 'Test checkout', retry: { enabled: false },
         handler: resolve,
-        modal: { ondismiss: () => reject(new Error('Checkout closed. You can retry or retrieve a verified download here.')) },
+        modal: { ondismiss: () => reject(new Error('Checkout closed. You can retry or check your payment here.')) },
       });
       modal.on('payment.failed', () => reject(new Error('Payment failed. Retry here to check its status before paying again.')));
       modal.open();
@@ -742,9 +756,9 @@ async function startCheckout(id, item, draft, accepted = false) {
     });
     const verified = await verification.json();
     if (!verification.ok || !verified.verified) {
-      throw new Error(verified.error || 'Payment confirmation is pending. Retry here to check your download.');
+      throw new Error(verified.error || 'Payment confirmation is pending. Retry here to check your payment.');
     }
-    await download();
+    await unlock();
   } catch (error) {
     toast(error instanceof TypeError ? 'Check your connection and retry checkout.' : error.message);
   } finally {

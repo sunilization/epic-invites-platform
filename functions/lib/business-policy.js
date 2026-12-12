@@ -4,7 +4,7 @@ import { policyPages } from './policy-pages.js';
 export const policyFiles = ['refunds','terms','privacy','contact','delivery'];
 export const refundCases = {
   duplicate:'Duplicate payments', incorrect:'Incorrect template delivery',
-  download:'Unresolved HTML download failures', unlock:'Payment unlock failures',
+  download:'Unresolved invitation delivery failures', unlock:'Payment unlock failures',
 };
 const textFields = {
   businessName:100, legalName:160, registrationType:100, address:300, customerPhone:25,

@@ -386,6 +386,45 @@ function drawTestSales() {
   ]), state.testCheckout ? 'No Razorpay test orders recorded.' : 'Razorpay test orders are unavailable.');
 }
 
+function drawPaymentOrders() {
+  const mode = state.liveCheckoutRevenue ? 'live' : 'test';
+  element('h2',mode === 'live' ? 'Live payment orders' : 'Test payment orders',content);
+  const list = element('div',undefined,content,{ariaLive:'polite'});
+  const detail = element('div',undefined,content,{ariaLive:'polite'});
+  const fetchPage = args => request('GET',undefined,'/payment-orders?'+new URLSearchParams({mode,...args}));
+  async function refunds(payment,offset=0) {
+    detail.textContent = 'Checking refund status…';
+    try {
+      const result=await fetchPage({payment,offset});
+      detail.replaceChildren();
+      element('h3','Provider refund status',detail);
+      table(detail,['Refund reference','Status','Amount','Date'],result.rows.map(row=>[
+        row.id,row.status,money(row.amount),date(row.created_at),
+      ]),'No refunds found for this payment.');
+      if (offset) button(detail,'Previous refunds',()=>refunds(payment,offset-25));
+      if (result.next!==null) button(detail,'More refunds',()=>refunds(payment,result.next));
+    } catch(error) { detail.textContent=error.message; }
+  }
+  async function orders(offset=0) {
+    list.textContent='Loading payment orders…';
+    try {
+      const result=await fetchPage({offset});
+      list.replaceChildren();
+      table(list,['Template','Order reference','Payment reference','Status','Amount','Refunded','Created'],result.rows.map(row=>[
+        templateName(row.template_id),row.provider_order_id ?? '—',row.provider_payment_id ?? '—',row.state,
+        money(row.amount),row.refunded===null ? '—' : money(row.refunded),date(row.created_at),
+      ]));
+      const actions=element('div',undefined,list);
+      for (const row of result.rows.filter(row=>row.provider_payment_id)) {
+        button(actions,'Refund status for '+row.provider_payment_id,()=>refunds(row.provider_payment_id));
+      }
+      if (offset) button(list,'Previous orders',()=>orders(offset-25));
+      if (result.next!==null) button(list,'More orders',()=>orders(result.next));
+    } catch(error) { list.textContent=error.message; }
+  }
+  void orders();
+}
+
 function drawLiveRevenue() {
   element('h2', 'Razorpay Live revenue', content);
   if (!state.liveCheckoutRevenue) {
@@ -461,7 +500,7 @@ function drawBusinessPolicy() {
   element('legend','Eligible refund cases',cases);
   const eligibility = Object.entries({
     duplicate:'Duplicate payments', incorrect:'Incorrect template delivery',
-    download:'Unresolved HTML download failures', unlock:'Payment unlock failures',
+    download:'Unresolved invitation delivery failures', unlock:'Payment unlock failures',
   }).map(([name,label]) => field(cases,label,name,policy.settings.eligible.includes(name),{props:{type:'checkbox'}}));
   const legal = field(form,'I confirm the legal business and grievance officer details','confirmedLegalDetails',false,{props:{type:'checkbox'}});
   function save(publish) {
@@ -588,6 +627,7 @@ function render() {
   const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings, business: drawBusinessPolicy, grievances: drawGrievances };
   if (draw[section]) draw[section]();
   if (section === 'orders') {
+    drawPaymentOrders();
     drawLiveRevenue();
     drawTestSales();
     element('h2', 'Legacy order records', content);

@@ -54,7 +54,7 @@ const fakeCheckout = `
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.EPIC_CHROME });
 try {
-  for (const width of [390, 1440]) {
+  for (const width of [390, 768, 1440]) {
     const context = await browser.newContext({
       viewport: { width, height: 900 }, isMobile: width === 390, hasTouch: width === 390, acceptDownloads: true,
     });
@@ -83,13 +83,19 @@ try {
       if (path === '/api/admin') return json(admin);
       if (path === '/api/invitation-link') {
         assert.equal(captured, true);
-        return json({ url: 'https://shop.example.test/api/invitation-link?access=fixture' });
+        if (route.request().method() === 'GET') return html('<h1>Fixture invitation</h1>');
+        endpoints.push(path);
+        return json({ url: 'https://shop.example.test/api/invitation-link?access=fixture',
+          receipt:{paymentId:'pay_fixture',orderId:'order_fixture',amount:19900,currency:'INR',capturedAt:1797062400,test:false} });
       }
+      if (path === '/api/admin/payment-orders') return json({next:null,rows:url.searchParams.has('payment') ?
+        [{id:'rfnd_fixture',status:'failed',amount:5000,created_at:1797062400}] :
+        [{template_id:item.id,provider_order_id:'order_fixture',provider_payment_id:'pay_fixture',state:'captured',amount:19900,refunded:0,created_at:1797062400}]});
       if (path === '/api/admin/settlements') return json({ next: null, rows: [
         { templateId: item.id, type: 'refund', paymentId: 'pay_fixture', settlementId: 'setl_fixture',
           status: 'Settled', credit: 0, debit: 5000, fee: 0, tax: 0, match: true },
       ] });
-      if (['/api/create-order','/api/checkout-status','/api/verify-payment','/api/paid-download'].includes(path)) {
+      if (['/api/create-order','/api/checkout-status','/api/verify-payment'].includes(path)) {
         endpoints.push(path);
         attempts.add(route.request().postDataJSON().attemptToken);
         if (path === '/api/create-order') {
@@ -139,14 +145,15 @@ try {
       await pay.click();
       await page.getByRole('button', { name: action }).click();
       await page.getByText(result, { exact: false }).waitFor();
-      assert.equal(endpoints.includes('/api/paid-download'), false);
+      assert.equal(endpoints.includes('/api/invitation-link'), false);
     }
     await pay.click();
-    const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Mock Pay' }).click();
-    const file = await download;
-    assert.match(await readFile(await file.path(), 'utf8'), /Fixture invitation/);
-    assert.ok(endpoints.indexOf('/api/verify-payment') < endpoints.indexOf('/api/paid-download'));
+    await page.getByRole('button',{name:'Open Invitation',exact:true}).waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button',{name:'Save payment receipt'}).click();
+    assert.match(await readFile(await (await download).path(), 'utf8'), /Payment reference: pay_fixture/);
+    assert.ok(endpoints.indexOf('/api/verify-payment') < endpoints.indexOf('/api/invitation-link'));
     assert.equal(attempts.size, 1);
     await page.getByRole('button',{name:'Copy Invitation Link'}).click();
     await page.waitForFunction(() => window.copiedInvitation?.endsWith('access=fixture'));
@@ -155,23 +162,25 @@ try {
     paused = true;
     await page.reload();
     assert.equal(await page.locator('#name1').inputValue(),'Customer draft fixture');
-    const recovery = page.getByRole('button', { name: 'Check payment & download' });
+    const recovery = page.getByRole('button', { name: 'Check payment & view invitation' });
     const createCalls = endpoints.filter(path => path === '/api/create-order').length;
-    const recovered = page.waitForEvent('download');
     await recovery.click();
-    await recovered;
+    await page.getByRole('button',{name:'Open Invitation',exact:true}).click();
+    await page.getByRole('heading',{name:'Fixture invitation'}).waitFor();
     assert.equal(endpoints.filter(path => path === '/api/create-order').length, createCalls);
 
     await page.goto('https://admin.example.test/admin/');
     await page.getByRole('button', { name: 'Customer orders' }).click();
     await page.getByRole('heading', { name: 'Razorpay Live revenue' }).waitFor();
     assert.match(await page.getByRole('row', { name: /^Today 1/ }).innerText(), /149\.00/);
+    await page.getByRole('button',{name:'Refund status for pay_fixture',exact:true}).click();
+    await page.getByRole('cell',{name:'failed',exact:true}).waitFor();
     await page.getByLabel('Settlement date').fill('2026-12-12');
     await page.getByRole('button', { name: 'Check settlements' }).click();
     await page.getByRole('cell', { name: 'Matched', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
     assert.deepEqual(errors, []);
-    console.log(width + 'px: cancel, failure, retry, verified download, paused recovery, revenue and settlement passed');
+    console.log(width + 'px: cancel, failure, retry, hosted invite, receipt, refund status, paused recovery, revenue and settlement passed');
     await context.close();
   }
 } finally {

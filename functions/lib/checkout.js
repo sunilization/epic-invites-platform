@@ -1,6 +1,5 @@
-import { countPaidDownload } from './checkout-activity.js';
 import { InputError, frameDocument, invitationPolicy, json, readLimited } from './catalog.js';
-import { checkoutBody, classicDraft, htmlAttachment, publishedTemplate } from './checkout-input.js';
+import { checkoutBody, classicDraft, publishedTemplate } from './checkout-input.js';
 import { loadBusinessPolicy, policyVersion, verifiedPublicEmail } from './business-policy.js';
 import { exportHTML } from './classic-export.js';
 
@@ -271,7 +270,7 @@ export async function paymentWebhook(request, env) {
   if (seen) return json({ received: true });
   let event;
   try { event = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new InputError('Invalid webhook body.'); }
-  if (['payment.captured', 'payment.failed', 'refund.processed'].includes(event?.event)) {
+  if (['payment.captured', 'payment.failed', 'refund.created', 'refund.failed', 'refund.processed'].includes(event?.event)) {
     const paymentId = event?.payload?.payment?.entity?.id ?? event?.payload?.refund?.entity?.payment_id;
     if (typeof paymentId !== 'string' || !paymentPattern.test(paymentId)) {
       if (event.event === 'payment.failed' && paymentId === undefined) return recordWebhook(db, eventId);
@@ -288,6 +287,9 @@ export async function paymentWebhook(request, env) {
             .bind(paymentId, order.template_id, payment.amount,
               Number.isSafeInteger(payment.created_at) ? payment.created_at : Math.floor(Date.now() / 1000)).run();
         }
+      } else if (['refund.created','refund.failed'].includes(event.event)) {
+        // Re-read provider status so a delayed failure event cannot revoke captured access.
+        await verifiedProviderRefund(env,event,paymentId);
       } else {
         const state = await reconcile(env, order, paymentId, payment);
         if (state === 'pending' || (event.event === 'refund.processed' && !env.CHECKOUT_DB && state !== 'refunded')) {
@@ -302,15 +304,23 @@ export async function paymentWebhook(request, env) {
   return recordWebhook(db, eventId);
 }
 
-async function recordLiveRefund(env, event, paymentId, refundedTotal) {
+async function verifiedProviderRefund(env, event, paymentId) {
   const id = event.payload?.refund?.entity?.id;
   if (typeof id !== 'string' || !/^rfnd_[a-zA-Z0-9]{1,64}$/.test(id)) throw new InputError('Invalid webhook refund.');
   const refund = await provider(env, '/refunds/' + id);
   if (refund.id !== id || refund.payment_id !== paymentId || refund.currency !== 'INR' ||
-    refund.status !== 'processed' || !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
-    !Number.isSafeInteger(refundedTotal) || refund.amount > refundedTotal) {
+    !['pending','processed','failed'].includes(refund.status) || !Number.isSafeInteger(refund.amount) || refund.amount <= 0) {
     throw new InputError('Refund details are awaiting reconciliation.', 503);
   }
+  return refund;
+}
+
+async function recordLiveRefund(env, event, paymentId, refundedTotal) {
+  const refund = await verifiedProviderRefund(env,event,paymentId);
+  if (refund.status !== 'processed' || !Number.isSafeInteger(refundedTotal) || refund.amount > refundedTotal) {
+    throw new InputError('Refund details are awaiting reconciliation.',503);
+  }
+  const id = refund.id;
   await env.CHECKOUT_DB.prepare(
     'INSERT OR IGNORE INTO epic_live_refunds(refund_id,payment_id,amount) VALUES (?,?,?)'
   ).bind(id, paymentId, refund.amount).run();
@@ -335,6 +345,9 @@ export async function checkoutStatus(request, env) {
     if (captured) {
       if (!paymentPattern.test(captured.id || '')) throw new InputError('Invalid provider payment.', 502);
       state = await reconcile(env, order, captured.id, captured);
+    } else if (payments.items.some(payment => payment?.status === 'authorized' &&
+        payment.order_id === order.provider_order_id && payment.amount === order.amount && payment.currency === order.currency)) {
+      state = 'processing';
     }
   }
   return json({ state, order_id: order.provider_order_id });
@@ -366,11 +379,8 @@ async function invitationArtifact(env, order) {
 
 export async function paidDownload(request, env) {
   const input = await checkoutBody(request);
-  const order = await verifiedOrder(env, await attemptHash(input.attemptToken));
-  const { source, interactive, personalized } = await invitationArtifact(env, order);
-  const attachment = htmlAttachment(personalized ? source : frameDocument(source, { interactive, downloads: true }), interactive);
-  await countPaidDownload(env.CHECKOUT_DB || env.CATALOG_DB, order.attempt_hash, order.template_id).catch(() => {});
-  return attachment;
+  await verifiedOrder(env, await attemptHash(input.attemptToken));
+  return json({ error: 'Paid invitations are available as hosted viewing links.' }, 410);
 }
 
 // Share URLs contain a signed, domain-separated grant, never the buyer's checkout token.
@@ -379,11 +389,17 @@ const sharePayload = hash => encoder.encode('epic-invitation-share-v1:' + hash);
 export async function createInvitationLink(request, env) {
   const { attemptToken } = await checkoutBody(request);
   const hash = await attemptHash(attemptToken);
-  await verifiedOrder(env, hash);
+  const order = await verifiedOrder(env, hash);
   const key = await crypto.subtle.importKey('raw', encoder.encode(env.RAZORPAY_WEBHOOK_SECRET),
     { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const signature = hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, sharePayload(hash))));
-  return json({ url: new URL('/api/invitation-link?access=' + hash + '.' + signature, request.url).href });
+  return json({
+    url: new URL('/api/invitation-link?access=' + hash + '.' + signature, request.url).href,
+    receipt: {
+      orderId:order.provider_order_id, paymentId:order.provider_payment_id, amount:order.amount,
+      currency:order.currency, capturedAt:order.captured_at, test:!env.CHECKOUT_DB,
+    },
+  });
 }
 
 export async function viewInvitationLink(request, env) {

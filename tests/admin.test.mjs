@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { protect } from '../functions/lib/admin-auth.js';
 import { onRequestGet, onRequestPost, onRequestPut } from '../functions/api/admin/index.js';
 import { onRequestGet as storefront } from '../functions/api/catalog/index.js';
+import { onRequestGet as paymentOrders } from '../functions/api/admin/payment-orders.js';
 import { onRequestGet as settlements } from '../functions/api/admin/settlements.js';
 import { serveMedia } from '../functions/lib/catalog-media.js';
 import { onRequestPost as checkoutStatus } from '../functions/api/checkout-status.js';
@@ -423,6 +424,7 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   let refundedAmount = 0;
   let paymentStatus = 'captured';
   let refundAmount = 0;
+  let refundStatus = 'processed';
   context.mock.method(globalThis, 'fetch', async (url, options) => {
     providerCalls++;
     assert.equal(options.headers.Authorization,
@@ -439,10 +441,14 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
         { type: 'payment', entity_id: 'pay_other', amount: 1, currency: 'INR' },
       ] });
     }
+    if (url.includes('/refunds?')) {
+      assert.equal(options.method,undefined);
+      return Response.json({items:[{id:'rfnd_failed',payment_id:paymentFixture.id,currency:'INR',amount:5000,status:'failed',created_at:1,email:'private@example.test'}]});
+    }
     if (url.includes('/refunds/')) {
       assert.equal(options.method, undefined);
       return Response.json({ id: url.split('/').at(-1), payment_id: paymentFixture.id,
-        amount: refundAmount, currency: 'INR', status: 'processed' });
+        amount: refundAmount, currency: 'INR', status: refundStatus });
     }
     assert.ok(url.endsWith('/payments/' + paymentFixture.id));
     return Response.json({ ...paymentFixture, status: paymentStatus, amount_refunded: refundedAmount, fee: 500, tax: 76 });
@@ -473,7 +479,10 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   assert.equal((await call(shareLink, 'invitation-link', { attemptToken: 'f'.repeat(64) })).status, 403);
   const issued = await call(shareLink, 'invitation-link', { attemptToken });
   assert.equal(issued.status, 200);
-  const { url: sharedUrl } = await issued.json();
+  const { url: sharedUrl, receipt } = await issued.json();
+  assert.equal(receipt.paymentId,paymentFixture.id);
+  assert.equal(receipt.amount,19900);
+  assert.equal(receipt.test,false);
   assert.ok(!sharedUrl.includes(attemptToken));
   const view = tokenUrl => viewLink({ env, request: new Request(tokenUrl) });
   const invite = await view(sharedUrl);
@@ -486,25 +495,38 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   assert.equal((await view(sharedUrl + '0')).status, 404);
 
   const file = await call(paidDownload, 'paid-download', { attemptToken });
-  assert.equal(file.status, 200);
-  const paidHtml = await file.text();
-  assert.match(paidHtml, /కృష్ణ/);
-  assert.doesNotMatch(paidHtml, /EPIC INVITES/);
+  assert.equal(file.status, 410);
+  assert.equal(file.headers.get('Content-Disposition'), null);
+  const adminOrders = query => paymentOrders({env,request:new Request('https://admin.epicinvites.co.in/api/admin/payment-orders?mode=live'+query)});
+  const list = await (await adminOrders('')).json();
+  assert.deepEqual(list.rows.map(row=>[row.provider_order_id,row.provider_payment_id,row.state]),[[orderFixture.id,paymentFixture.id,'captured']]);
+  const refunds = await (await adminOrders('&payment='+paymentFixture.id)).json();
+  assert.equal(refunds.rows[0].status,'failed');
+  assert.equal(refunds.rows[0].email,undefined);
   assert.equal((await env.CATALOG_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_attempts').first()).count, 0);
   assert.equal((await env.LIVE_CHECKOUT_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_attempts').first()).count, 1);
-  function refundWebhook(id, amount) {
-    const payload = JSON.stringify({ event: 'refund.processed', payload: { refund: { entity: { id, payment_id: paymentFixture.id, amount } } } });
+  function refundWebhook(id, amount, event = 'refund.processed') {
+    const payload = JSON.stringify({ event, payload: { refund: { entity: { id, payment_id: paymentFixture.id, amount } } } });
     return paymentWebhook({ env, request: new Request(origin + '/api/payment-webhook', {
       method: 'POST', body: payload, headers: {
-        'X-Razorpay-Event-Id': 'event_' + id,
+        'X-Razorpay-Event-Id': 'event_' + id + event.replace('.','_'),
         'X-Razorpay-Signature': createHmac('sha256', env.RAZORPAY_LIVE_WEBHOOK_SECRET).update(payload).digest('hex'),
       },
     }) });
   }
+  refundAmount = 5000;
+  refundStatus = 'pending';
+  assert.equal((await refundWebhook('rfnd_failed',refundAmount,'refund.created')).status,200);
+  refundStatus = 'failed';
+  assert.equal((await refundWebhook('rfnd_failed',refundAmount,'refund.failed')).status,200);
+  assert.equal((await refundWebhook('rfnd_failed',refundAmount,'refund.failed')).status,200);
+  assert.equal((await view(sharedUrl)).status,200);
+  assert.equal((await env.LIVE_CHECKOUT_DB.prepare('SELECT COUNT(*) AS n FROM epic_live_refunds').first()).n,0);
+  refundStatus = 'processed';
   refundedAmount = refundAmount = 5000;
   assert.equal((await refundWebhook('rfnd_partial', refundAmount)).status, 200);
   assert.equal((await refundWebhook('rfnd_partial', refundAmount)).status, 200);
-  assert.equal((await call(paidDownload, 'paid-download', { attemptToken })).status, 200);
+  assert.equal((await view(sharedUrl)).status, 200);
   const reportRequest = day => settlements({ env, request: new Request('https://admin.epicinvites.co.in/api/admin/settlements?day=' + day) });
   assert.equal((await reportRequest('2026-02-30')).status, 400);
   const settlement = await (await reportRequest('2026-12-12')).json();
@@ -576,10 +598,14 @@ test('only a signed matching capture permits fulfillment and a refund revokes it
   assert.deepEqual(await (await verify()).json(), { state: 'captured', verified: true });
   assert.equal((await download('f'.repeat(64))).status, 403);
   const file = await download();
-  assert.equal(file.status, 200);
-  assert.match(file.headers.get('Content-Disposition'), /^attachment/);
-  assert.equal(file.headers.get('Cache-Control'), 'no-store');
-  assert.match(await file.text(), /కృష్ణ/);
+  assert.equal(file.status,410);
+  assert.equal(file.headers.get('Content-Disposition'),null);
+  const accepted = await shareLink({ env, request: paymentPost('invitation-link',{attemptToken}) });
+  const {url,receipt} = await accepted.json();
+  assert.equal(receipt.test,true);
+  const hosted = await viewLink({env,request:new Request(url)});
+  assert.equal(hosted.status,200);
+  assert.match(await hosted.text(),/కృష్ణ/);
   await env.CATALOG_DB.prepare('UPDATE epic_checkout_attempts SET captured_at=unixepoch()-86401').run();
   assert.equal((await download()).status, 410);
   await env.CATALOG_DB.prepare('UPDATE epic_checkout_attempts SET captured_at=unixepoch()').run();
@@ -590,7 +616,7 @@ test('only a signed matching capture permits fulfillment and a refund revokes it
   const { testCheckout } = await dashboard.json();
   assert.equal(testCheckout.orders[0].status, 'refunded');
   assert.ok(testCheckout.reports.every(report => report.amount === 0 && report.sales === 0));
-  assert.equal(testCheckout.downloads[0].downloads, 1);
+  assert.equal(testCheckout.downloads.length,0);
 });
 
 test('webhook raw signature, retries and authenticated provider reconciliation protect fulfillment', async context => {
