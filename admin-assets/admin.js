@@ -283,7 +283,7 @@ function mediaPanel(record) {
       'A built-in invitation editor was detected. Check its controls in the preview. It is separate from the Classic customer editor.' :
       'Standalone HTML. The Classic customer editor cannot edit fields in this file.', panel);
     const preview = element('iframe', undefined, panel, { title: 'Draft invitation preview', loading: 'lazy' });
-    preview.setAttribute('sandbox', draft.interactive ? 'allow-scripts' : '');
+    preview.setAttribute('sandbox', draft.interactive ? 'allow-scripts allow-forms' : '');
     preview.src = base + 'html';
   } else if (draft.kind === 'uploaded') {
     element('p', 'Upload HTML to preview the invitation. Embed images, audio and fonts in the file.', panel);

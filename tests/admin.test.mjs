@@ -181,7 +181,7 @@ test('seed, drafts, publish, uploads, archive, restore, category, settings and a
   const preview = await readMedia('html', true);
   assert.equal(preview.status, 200);
   assert.match(preview.headers.get('content-security-policy'), /frame-ancestors 'self'/);
-  assert.match(await preview.text(), /sandbox="allow-scripts" srcdoc="&lt;!doctype html/);
+  assert.match(await preview.text(), /sandbox="allow-scripts allow-forms" srcdoc="&lt;!doctype html/);
   assert.equal((await post({ action: 'publish', id, revision: 3 })).status, 200);
   let publicRecord = (await publicCatalog()).templates.find(row => row.id === id).published;
   assert.equal(publicRecord.thumbnail, true);

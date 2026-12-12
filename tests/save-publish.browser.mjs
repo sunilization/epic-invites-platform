@@ -260,14 +260,25 @@ try {
       opaqueParent: (()=>{ try { return !html.ownerDocument.defaultView.parent.document; } catch { return true; } })(),
     }));
     assert.deepEqual(assets,{script:true,audio:true,images:true,opaqueParent:true});
+    await invitation.locator('#edit-invitation').click();
+    await invitation.locator('#invite-editor[open]').waitFor();
+    await invitation.locator('#close-invitation-editor').click();
     await input.setInputFiles({
       name:'replacement.html',mimeType:'text/html',
       buffer:Buffer.from('<!doctype html><html><h1>Replacement</h1></html>'),
     });
     await admin.getByRole('button',{name:'Replace invitation html'}).click();
     await invitation.getByRole('heading',{name:'Replacement'}).waitFor();
-    await admin.getByRole('button',{name:'View version history'}).click();
-    await admin.getByRole('button',{name:'Restore version 2 as draft'}).click();
+    const historyResponse = admin.waitForResponse(response => response.url().includes('/api/admin?history='),{timeout:7000});
+    await admin.getByRole('button',{name:'View version history'}).evaluate(button=>button.click());
+    const historyResult = await historyResponse.catch(async error=>{
+      error.message += '\nHistory content: '+await admin.getByRole('heading',{name:'Template version history'}).locator('..').innerText();
+      throw error;
+    });
+    assert.equal(historyResult.ok(),true,await historyResult.text());
+    const versions = (await historyResult.json()).versions;
+    assert.deepEqual(versions.map(item=>item.revision),[3,2,1]);
+    await admin.getByRole('button',{name:'Restore version 2 as draft'}).click({timeout:5000});
     await admin.getByText('A built-in invitation editor was detected.',{exact:false}).waitFor({timeout:30000});
     await admin.getByRole('button',{name:'Publish saved draft'}).click();
     await admin.getByText('Published to its collection.',{exact:true}).waitFor();

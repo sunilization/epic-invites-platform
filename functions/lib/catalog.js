@@ -73,7 +73,7 @@ function escapeFrameSource(source) {
 }
 
 export function frameDocument(source, { interactive = false, downloads = false } = {}) {
-  const flags = interactive ? 'allow-scripts' + (downloads ? ' allow-downloads' : '') : '';
+  const flags = interactive ? 'allow-scripts allow-forms' + (downloads ? ' allow-downloads' : '') : '';
   const policy = invitationPolicy(interactive);
   const prefix = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
