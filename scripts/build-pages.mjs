@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const paths = [
-  '_headers', '_routes.json', 'admin-assets', 'assets', 'templates', 'index.html', 'editor.html',
+  '_headers', '_routes.json', 'admin-assets', 'assets', 'templates', 'policies', 'index.html', 'editor.html',
   'preview.html', 'heritage-scroll.html', 'robots.txt', 'sitemap.xml', 'favicon.ico',
   'Mangal-Rang-Ramayana-320-Kbps.mp3',
 ];

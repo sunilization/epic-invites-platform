@@ -412,7 +412,7 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   const call = (handler, path, body, host = origin) =>
     handler({ env, request: shopPost(path, body, host, host) });
   const attemptToken = randomBytes(32).toString('hex');
-  const orderInput = { templateId: 'wedding-1', attemptToken, confirmedAmount: 19900, draft: sampleDraft };
+  const orderInput = { templateId: 'wedding-1', attemptToken, confirmedAmount: 19900, draft: sampleDraft, policyAcceptance: '2026-12-12-v1' };
   let providerCalls = 0;
   let refundedAmount = 0;
   let paymentStatus = 'captured';
@@ -444,6 +444,8 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   assert.equal((await call(createOrder, 'create-order', orderInput)).status, 503);
   env.EPIC_LIVE_NEW_ORDERS = 'enabled';
   assert.equal((await call(createOrder, 'create-order', orderInput, previewOrigin)).status, 503);
+  assert.equal(providerCalls, 0);
+  assert.equal((await call(createOrder,'create-order',{...orderInput,policyAcceptance:undefined})).status,400);
   assert.equal(providerCalls, 0);
   assert.equal((await call(createOrder, 'create-order', orderInput)).status, 200);
   assert.equal((await call(createOrder, 'create-order', orderInput)).status, 200);

@@ -10,6 +10,10 @@ const shop = await read('index.html');
 const dashboard = await adminPage().text();
 const adminScript = await read('admin-assets/admin.js');
 const adminCss = await read('admin-assets/admin.css');
+const policyCss = await read('policies/policy.css');
+const policies = new Map(await Promise.all(['refunds','terms','privacy','contact','delivery'].map(async route =>
+  ['/policies/' + route + '.html', await read('policies/' + route + '.html')]
+)));
 const item = {
   id: 'wedding-1',
   published: { name: 'Fixture wedding', category: 'wedding', kind: 'classic', theme: 'green',
@@ -68,6 +72,8 @@ try {
       }
       if (!['shop.example.test', 'admin.example.test'].includes(url.hostname)) return route.abort();
       if (path === '/') return html(shop);
+      if (path === '/policies/policy.css') return route.fulfill({ body:policyCss,contentType:'text/css' });
+      if (policies.has(path)) return html(policies.get(path));
       if (path === '/admin/') return html(dashboard);
       if (path === '/admin/assets/admin.css') return route.fulfill({ body: adminCss, contentType: 'text/css' });
       if (path.startsWith('/admin/assets/admin.')) {
@@ -115,10 +121,20 @@ try {
       await page.getByRole('button', { name: /View live demo/ }).click();
     };
     await page.goto('https://shop.example.test/');
+    const policyNav = page.getByRole('navigation',{name:'Customer policies'});
+    assert.equal(await policyNav.getByRole('link').count(),5);
+    await policyNav.getByRole('link',{name:'Refund & Cancellation'}).click();
+    await page.getByRole('heading',{name:'Refund & Cancellation Policy'}).waitFor();
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth),true);
+    await page.getByRole('link',{name:'EPIC INVITES'}).click();
     await openTemplate();
     await page.locator('#name1').fill('Customer draft fixture');
     assert.equal(await page.getByRole('button',{name:'Copy Invitation Link'}).count(),0);
     const pay = page.getByRole('button', { name: 'Pay & Unlock Invitation', exact: true });
+    const consent = page.getByRole('checkbox', { name: /I agree to the Terms/ });
+    assert.equal(await consent.isChecked(), false);
+    assert.equal(await pay.isDisabled(), true);
+    await consent.check();
     for (const [action, result] of [['Mock Cancel', 'Checkout closed'], ['Mock Fail', 'Payment failed']]) {
       await pay.click();
       await page.getByRole('button', { name: action }).click();

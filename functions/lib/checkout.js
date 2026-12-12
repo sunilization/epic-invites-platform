@@ -134,6 +134,10 @@ export async function createOrder(request, env, mode) {
     return json({ error: 'New checkout orders are currently paused.' }, 503);
   }
   const input = await checkoutBody(request, 6_025_000);
+  const policyVersion = '2026-12-12-v1';
+  if (mode === 'live' && input.policyAcceptance !== policyVersion) {
+    throw new InputError('Review and accept the current purchase terms before paying.');
+  }
   const hash = await attemptHash(input.attemptToken);
   const db = env.CHECKOUT_DB || env.CATALOG_DB;
   const existing = await getAttempt(db, hash);
@@ -161,6 +165,11 @@ export async function createOrder(request, env, mode) {
   }
 
   try {
+    if (mode === 'live') {
+      await env.CHECKOUT_MEDIA.put('checkout-consent/' + hash + '.json', JSON.stringify({
+        version: policyVersion, acceptedAt: new Date().toISOString(),
+      }), { httpMetadata: { contentType: 'application/json' } });
+    }
     if (classic !== null) await (env.CHECKOUT_MEDIA || env.CATALOG_MEDIA).put(artifact, classic);
     else if (!await env.CATALOG_MEDIA.head(artifact)) throw new InputError('The invitation file is unavailable.', 409);
     const order = await provider(env, '/orders', {
