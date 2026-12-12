@@ -1,6 +1,7 @@
 import { countPaidDownload } from './checkout-activity.js';
 import { InputError, frameDocument, invitationPolicy, json, readLimited } from './catalog.js';
 import { checkoutBody, classicDraft, htmlAttachment, publishedTemplate } from './checkout-input.js';
+import { loadBusinessPolicy, policyVersion, verifiedPublicEmail } from './business-policy.js';
 import { exportHTML } from './classic-export.js';
 
 const encoder = new TextEncoder();
@@ -134,9 +135,12 @@ export async function createOrder(request, env, mode) {
     return json({ error: 'New checkout orders are currently paused.' }, 503);
   }
   const input = await checkoutBody(request, 6_025_000);
-  const policyVersion = '2026-12-12-v1';
-  if (mode === 'live' && input.policyAcceptance !== policyVersion) {
-    throw new InputError('Review and accept the current purchase terms before paying.');
+  let acceptedVersion;
+  if (mode === 'live') {
+    const policy = await loadBusinessPolicy(env.CATALOG_DB,true);
+    if (!policy || !verifiedPublicEmail(policy.settings,env)) throw new InputError('Purchase policies are unavailable.',503);
+    acceptedVersion = policyVersion(policy.revision);
+    if (input.policyAcceptance !== acceptedVersion) throw new InputError('Review and accept the current purchase terms before paying.');
   }
   const hash = await attemptHash(input.attemptToken);
   const db = env.CHECKOUT_DB || env.CATALOG_DB;
@@ -167,7 +171,7 @@ export async function createOrder(request, env, mode) {
   try {
     if (mode === 'live') {
       await env.CHECKOUT_MEDIA.put('checkout-consent/' + hash + '.json', JSON.stringify({
-        version: policyVersion, acceptedAt: new Date().toISOString(),
+        version: acceptedVersion, acceptedAt: new Date().toISOString(),
       }), { httpMetadata: { contentType: 'application/json' } });
     }
     if (classic !== null) await (env.CHECKOUT_MEDIA || env.CATALOG_MEDIA).put(artifact, classic);

@@ -6,7 +6,7 @@ const nav = document.querySelector('nav');
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const sectionNames = {
   overview: 'Overview', templates: 'Templates', categories: 'Categories', pricing: 'Pricing',
-  orders: 'Customer orders', downloads: 'Download activity', settings: 'Website settings', audit: 'Admin activity',
+  orders: 'Customer orders', downloads: 'Download activity', settings: 'Website settings', audit: 'Admin activity', business: 'Business & Support',
 };
 let state;
 let section = 'overview';
@@ -433,6 +433,66 @@ function drawLiveRevenue() {
   });
 }
 
+function drawBusinessPolicy() {
+  const policy = state.businessPolicy;
+  if (!policy) {
+    element('p', 'Business policy storage is unavailable.', content);
+    return;
+  }
+  element('p', 'Current revision ' + policy.revision + ' · Published revision ' +
+    (policy.publishedRevision ?? 'none') + ' · Support email ' + (policy.supportVerified ? 'verified' : 'pending verification'), content);
+  const form = element('form', undefined, content);
+  const inputs = {};
+  for (const [name, label] of Object.entries({
+    businessName:'Public business name', legalName:'Verified legal business name', registrationType:'Verified registration type',
+    address:'Business address', customerPhone:'Customer care phone', whatsapp:'WhatsApp Business number',
+    supportEmail:'Public support email', grievanceName:'Grievance officer name',
+    grievanceDesignation:'Grievance officer designation', supportHours:'Customer support hours',
+  })) inputs[name] = field(form,label,name,policy.settings[name]);
+  const timelines = {
+    refundWindow:'Refund request window in calendar days', responseMinimum:'Earliest response in hours',
+    responseMaximum:'Latest response in hours', initiationDays:'Refund initiation in business days',
+    creditMinimum:'Earliest expected bank credit in business days', creditMaximum:'Latest expected bank credit in business days',
+  };
+  for (const [name,label] of Object.entries(timelines)) {
+    inputs[name] = field(form,label,name,policy.settings[name],{props:{type:'number',min:1,max:365,required:true}});
+  }
+  const cases = element('fieldset',undefined,form);
+  element('legend','Eligible refund cases',cases);
+  const eligibility = Object.entries({
+    duplicate:'Duplicate payments', incorrect:'Incorrect template delivery',
+    download:'Unresolved HTML download failures', unlock:'Payment unlock failures',
+  }).map(([name,label]) => field(cases,label,name,policy.settings.eligible.includes(name),{props:{type:'checkbox'}}));
+  const legal = field(form,'I confirm the legal business and grievance officer details','confirmedLegalDetails',false,{props:{type:'checkbox'}});
+  function save(publish) {
+    if (!form.reportValidity()) return;
+    const settings = Object.fromEntries(Object.entries(inputs).map(([key,input]) =>
+      [key,Object.hasOwn(timelines,key) ? input.valueAsNumber : input.value]));
+    settings.eligible = eligibility.filter(item=>item.checked).map(item=>item.name);
+    void run(() => request('POST',{action:'business-policy',revision:policy.revision,settings,publish,confirmedLegalDetails:legal.checked}),
+      publish ? 'Policy settings published.' : 'Policy draft saved.');
+  }
+  button(form,'Save draft',()=>save(false));
+  button(form,'Publish settings',()=>save(true));
+  form.addEventListener('submit',event=>event.preventDefault());
+  element('h2','Policy version history',content);
+  const history = element('div',undefined,content);
+  async function showHistory(before) {
+    try {
+      const result = await request('GET',undefined,'?businessPolicyHistory=1' + (before ? '&before=' + before : ''));
+      history.replaceChildren();
+      table(history,['Revision','Status','Actor','Date'],result.versions.map(item=>[
+        item.revision,item.published ? 'Published' : 'Draft',item.actor,date(item.created_at),
+      ]));
+      if (result.next) button(history,'Older revisions',()=>showHistory(result.next));
+      if (before) button(history,'Latest revisions',()=>showHistory());
+    } catch (error) {
+      history.textContent = error.message;
+    }
+  }
+  void showHistory();
+}
+
 function render() {
   content.replaceChildren();
   element('h1', sectionNames[section], content, { id: 'heading' });
@@ -440,7 +500,7 @@ function render() {
     if (item.dataset.section === section) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
-  const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings };
+  const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings, business: drawBusinessPolicy };
   if (draw[section]) draw[section]();
   if (section === 'orders') {
     drawLiveRevenue();

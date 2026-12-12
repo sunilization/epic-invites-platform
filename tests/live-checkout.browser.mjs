@@ -11,9 +11,9 @@ const dashboard = await adminPage().text();
 const adminScript = await read('admin-assets/admin.js');
 const adminCss = await read('admin-assets/admin.css');
 const policyCss = await read('policies/policy.css');
-const policies = new Map(await Promise.all(['refunds','terms','privacy','contact','delivery'].map(async route =>
-  ['/policies/' + route + '.html', await read('policies/' + route + '.html')]
-)));
+const { policyPages } = await import('../functions/lib/policy-pages.js');
+const policies = new Map(Object.entries(policyPages).map(([route, html]) =>
+  ['/policies/' + route + '.html', html.replace(/{{[a-zA-Z]+}}/g,'')]));
 const item = {
   id: 'wedding-1',
   published: { name: 'Fixture wedding', category: 'wedding', kind: 'classic', theme: 'green',
@@ -79,7 +79,7 @@ try {
       if (path.startsWith('/admin/assets/admin.')) {
         return route.fulfill({ body: adminScript, contentType: 'application/javascript' });
       }
-      if (path === '/api/catalog') return json({ ...catalog, liveCheckout: !paused, liveCheckoutRecovery: paused });
+      if (path === '/api/catalog') return json({ ...catalog, businessPolicy: {version:"business-policy-2"}, liveCheckout: !paused, liveCheckoutRecovery: paused });
       if (path === '/api/admin') return json(admin);
       if (path === '/api/invitation-link') {
         assert.equal(captured, true);

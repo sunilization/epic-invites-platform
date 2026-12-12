@@ -46,6 +46,7 @@ function localDatabase() {
   sql.exec(readFileSync(new URL('../migrations/0006_activity_reporting.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0007_live_finance.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0008_template_versions.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0009_business_policy.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0005_heritage_notifications.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
@@ -409,10 +410,14 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
     LIVE_CHECKOUT_DB: live.CATALOG_DB,
     LIVE_CHECKOUT_MEDIA: live.CATALOG_MEDIA,
   });
+  env.EPIC_VERIFIED_SUPPORT_EMAIL = 'support@epicinvites.co.in';
+  env.CATALOG_DB.prepare(
+    "INSERT INTO epic_business_policy_versions(revision,settings,pages,published,actor) SELECT 2,settings,pages,1,'fixture' FROM epic_business_policy_versions WHERE revision=1"
+  ).run();
   const call = (handler, path, body, host = origin) =>
     handler({ env, request: shopPost(path, body, host, host) });
   const attemptToken = randomBytes(32).toString('hex');
-  const orderInput = { templateId: 'wedding-1', attemptToken, confirmedAmount: 19900, draft: sampleDraft, policyAcceptance: '2026-12-12-v1' };
+  const orderInput = { templateId: 'wedding-1', attemptToken, confirmedAmount: 19900, draft: sampleDraft, policyAcceptance: 'business-policy-2' };
   let providerCalls = 0;
   let refundedAmount = 0;
   let paymentStatus = 'captured';
@@ -679,4 +684,37 @@ test('opt-in Heritage notification deduplicates accepted exports and isolates de
   assert.equal(verifications, 1);
   assert.equal(sends, 1);
   assert.equal((await db.prepare('SELECT status FROM epic_heritage_notifications').first()).status, 'notification_failed');
+});
+
+test('business settings require verification to publish and retain accepted snapshots', async () => {
+  const db = localDatabase();
+  const env = { CATALOG_DB:db };
+  const data = { admin:'policy-editor@example.test' };
+  const url = 'https://admin-management.epic-invites-platform.pages.dev';
+  const read = async () => (await onRequestGet({env,data})).json();
+  const post = input => onRequestPost({
+    env,data,request:new Request(url + '/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}),
+  });
+  const { businessPolicy } = await read();
+  const input = {
+    action:'business-policy',revision:1,confirmedLegalDetails:true,
+    settings:{...businessPolicy.settings,legalName:'Fixture <script>',registrationType:'Fixture',grievanceDesignation:'Grievance Officer'},
+    publish:true,
+  };
+  assert.equal((await post(input)).status,400);
+  env.EPIC_VERIFIED_SUPPORT_EMAIL = 'support@epicinvites.co.in';
+  assert.equal((await post({...input,confirmedLegalDetails:false})).status,400);
+  assert.equal((await post({...input,settings:{...input.settings,responseMaximum:49}})).status,400);
+  assert.equal((await post(input)).status,200);
+  assert.equal((await post(input)).status,409);
+  const saved = db.prepare('SELECT pages FROM epic_business_policy_versions WHERE revision=2').first().pages;
+  assert.match(JSON.parse(saved).contact,/Fixture &lt;script&gt;/);
+  assert.equal((await post({...input,revision:2,publish:false,settings:{...input.settings,address:'New draft'}})).status,200);
+  const { onRequestGet:policyPage } = await import('../functions/policies/[page].js');
+  const response = await policyPage({env,request:new Request('https://epicinvites.co.in/policies/contact.html'),params:{page:'contact.html'}});
+  assert.equal(await response.text(),JSON.parse(saved).contact);
+  const preview = await policyPage({env,request:new Request(url + '/policies/contact.html'),params:{page:'contact.html'}});
+  assert.match(await preview.text(),/New draft/);
+  assert.equal(preview.headers.get('X-Robots-Tag'),'noindex');
+  assert.equal((await read()).audit.filter(item=>item.target==='business-support').length,2);
 });

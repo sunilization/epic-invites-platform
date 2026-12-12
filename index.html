@@ -95,7 +95,7 @@
 .editor-wrap{max-width:1500px;margin:auto;padding:28px;display:grid;grid-template-columns:380px 1fr;gap:22px}.panel,.preview-shell{background:#2b1019;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 12px 35px #13060b55}.panel h2{font:500 27px "Cormorant Garamond",serif;margin:0}.sub,.note{font-size:11px;color:var(--muted)}label{display:block;font-size:10px;font-weight:700;color:#d8bd92;margin:12px 0 5px;letter-spacing:.5px}input,textarea,select{width:100%;padding:10px 11px;border:1px solid #785365;border-radius:8px;background:#1e0b12;color:var(--cream);outline:none}input:focus,textarea:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px #d4af621a}textarea{min-height:65px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}.clientrow,.editor-actions{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}.clientrow select{flex:1}.small-btn{border:1px solid var(--gold);border-radius:8px;padding:9px 12px;background:var(--gold);color:#27110d;font-size:11px;font-weight:700}.small-btn.secondary{background:transparent;color:var(--cream)}.small-btn.danger{border-color:#9b5b5b;color:#f1c6c0;background:transparent}
 .preview-shell{min-height:760px}.preview-top{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-bottom:14px}.invite{min-height:700px;position:relative;overflow:hidden;border-radius:12px;background:#f8efe4;color:#55303a;display:flex;align-items:center;justify-content:center;text-align:center;padding:40px 20px;border:10px double #b68c50}.invite:before,.invite:after{content:"";position:absolute;width:240px;height:240px;border:1px solid #c5a46a;border-radius:50%;opacity:.6}.invite:before{top:-170px;left:-130px}.invite:after{bottom:-170px;right:-130px}.inner{max-width:560px;position:relative;z-index:1}.invite .eyebrow{color:#9b7040}.names{font:clamp(42px,6vw,72px)/1.02 "Cormorant Garamond",serif;color:#5b263b;margin:22px 0}.amp{color:#b58a48}.rule{width:80px;height:1px;background:#b58a48;margin:22px auto}.invite p{color:#765d5e}.date{font:24px "Playfair Display",serif;color:#784454;margin:16px 0}.details{margin-top:26px;padding:16px;border:1px solid #d4c09e;font-size:12px;line-height:1.9}.photo{width:120px;height:120px;object-fit:cover;border-radius:50%;display:none;margin:16px auto;border:4px solid white}.tem-scratch{background:linear-gradient(145deg,#f7e6c4,#fff9ec 48%,#ead5ad);border-color:#b58a48}.tem-floral{background:linear-gradient(145deg,#fff0f4,#fffafd 55%,#f4dce5);border-color:#d6a4b2}.tem-floral .names{color:#9c4e6d;font-style:italic}.tem-blue{background:linear-gradient(145deg,#e4eef3,#fffdf8);border-color:#8da9b7}.tem-blue .names{color:#46687b}.tem-plum{background:linear-gradient(145deg,#f6e7ef,#fff8fa);border-color:#87415e}.tem-plum .names{color:#71304e}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#e9c879;color:#2b1019;padding:10px 16px;border-radius:30px;opacity:0;transition:.2s;z-index:40;pointer-events:none}
-footer .policy-links{display:flex;justify-content:center;gap:.45rem 1rem;flex-wrap:wrap;margin-top:1rem}.policy-links a,.policy-consent a{color:#f0d492;text-underline-offset:.18em;font:inherit}.policy-links{font:14px/1.6 system-ui,sans-serif}.policy-consent{font:13px/1.55 system-ui,sans-serif;color:#e4cfb0;margin:.75rem 0}.policy-consent label{font:inherit;letter-spacing:0;display:flex;gap:.6rem;align-items:flex-start}.policy-consent input{width:auto;margin:.3rem 0 0}.policy-consent[hidden]{display:none}footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var(--muted);font:italic 19px "Cormorant Garamond",serif}
+footer .policy-links[hidden]{display:none}footer .policy-links{display:flex;justify-content:center;gap:.45rem 1rem;flex-wrap:wrap;margin-top:1rem}.policy-links a,.policy-consent a{color:#f0d492;text-underline-offset:.18em;font:inherit}.policy-links{font:14px/1.6 system-ui,sans-serif}.policy-consent{font:13px/1.55 system-ui,sans-serif;color:#e4cfb0;margin:.75rem 0}.policy-consent label{font:inherit;letter-spacing:0;display:flex;gap:.6rem;align-items:flex-start}.policy-consent input{width:auto;margin:.3rem 0 0}.policy-consent[hidden]{display:none}footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var(--muted);font:italic 19px "Cormorant Garamond",serif}
 @media(max-width:950px){.hero{grid-template-columns:1fr;padding-top:65px}.hero-art{height:310px}.category-grid,.template-grid{grid-template-columns:repeat(2,1fr)}.editor-wrap{grid-template-columns:1fr;padding:14px}.preview-shell{order:1}.panel{order:2}}
 @media(max-width:600px){.topbar{height:65px;padding:0 12px;gap:6px}.brand{font-size:18px;letter-spacing:1px;line-height:1}.nav{gap:7px}.nav button{font-size:8px;letter-spacing:.4px;padding:6px 0}.nav button:last-child{max-width:68px;line-height:1.2}.hero{padding:55px 22px 30px;min-height:auto;overflow:clip}.hero-art{height:260px}.invite-card{width:clamp(125px,29vw,185px);height:clamp(190px,43vw,270px)}.invite-card.back{transform:translate(-75px,0) rotate(-11deg)}.invite-card.mid{transform:translate(0,-2px) rotate(-1deg)}.invite-card.front{transform:translate(75px,0) rotate(10deg)}.hero-art:hover .invite-card.back{transform:translate(-95px,-4px) rotate(-14deg) scale(1.035)}.hero-art:hover .invite-card.mid{transform:translate(0,-12px) scale(1.04)}.hero-art:hover .invite-card.front{transform:translate(95px,-4px) rotate(13deg) scale(1.035)}.invite-card strong{font-size:19px}.category-grid,.template-grid{grid-template-columns:1fr}.category-art{height:190px}.section{padding:55px 18px}.editor-wrap{padding:10px}.grid2{grid-template-columns:1fr}.invite{min-height:620px}.preview-shell{padding:10px}}
 @media(max-width:600px){.demo-ribbon{height:40px;padding:0 6px}.demo-ribbon a{gap:7px;font-size:9px;letter-spacing:.7px}.demo-ribbon strong{font-size:8px;letter-spacing:1.1px;padding:4px 8px}.topbar{top:40px}}
@@ -200,7 +200,7 @@ footer .policy-links{display:flex;justify-content:center;gap:.45rem 1rem;flex-wr
     </section>
   </div>
 </section>
-<footer>EPIC INVITES · Make every celebration unforgettable <span id="catalogContact"></span><nav class="policy-links" aria-label="Customer policies"><a href="/policies/refunds.html">Refund &amp; Cancellation</a><a href="/policies/terms.html">Terms &amp; Conditions</a><a href="/policies/privacy.html">Privacy</a><a href="/policies/contact.html">Customer Support</a><a href="/policies/delivery.html">Digital Delivery</a></nav></footer>
+<footer>EPIC INVITES · Make every celebration unforgettable <span id="catalogContact"></span><nav class="policy-links" id="footerPolicies" aria-label="Customer policies" hidden><a href="/policies/refunds.html">Refund &amp; Cancellation</a><a href="/policies/terms.html">Terms &amp; Conditions</a><a href="/policies/privacy.html">Privacy</a><a href="/policies/contact.html">Customer Support</a><a href="/policies/delivery.html">Digital Delivery</a></nav></footer>
 <div id="toast"></div>
 <script>
 const categories=[
@@ -297,7 +297,7 @@ function checkoutActions(id) {
   return { mode, canPay, canRecover, label, tokenKey, unlocked };
 }
 
-const policyVersion = '2026-12-12-v1';
+const currentPolicyVersion = () => managedCatalog?.businessPolicy?.version || '2026-12-12-v1';
 function policyConsent(parent, onChange) {
   const label = catalogNode('label', null, parent);
   const checkbox = catalogNode('input', null, label);
@@ -329,7 +329,8 @@ function drawEditorPrice() {
   const consent = $('editorPolicyConsent');
   if (!consent.firstElementChild) policyConsent(consent, drawEditorPrice);
   const accepted = consent.querySelector('input');
-  if (consent.dataset.template !== String(templateId)) {
+  if (consent.dataset.template !== String(templateId) || consent.dataset.version !== currentPolicyVersion()) {
+    consent.dataset.version = currentPolicyVersion();
     accepted.checked = false;
     consent.dataset.template = String(templateId);
   }
@@ -493,8 +494,12 @@ async function loadCatalog() {
     }
     const contact = $('catalogContact');
     contact.replaceChildren();
-    if (settings.contactEmail) catalogNode('a', 'Email us', contact).href = 'mailto:' + settings.contactEmail;
-    if (settings.whatsapp) catalogNode('a', 'WhatsApp', contact).href = 'https://wa.me/' + settings.whatsapp;
+    const business = managedCatalog.businessPolicy;
+    $('footerPolicies').hidden = !(business || managedCatalog.policyPreview);
+    const supportEmail = business ? business.supportEmail : settings.contactEmail;
+    const supportWhatsapp = business ? business.whatsapp : settings.whatsapp;
+    if (supportEmail) catalogNode('a', 'Email us', contact).href = 'mailto:' + supportEmail;
+    if (supportWhatsapp) catalogNode('a', 'WhatsApp', contact).href = 'https://wa.me/' + supportWhatsapp;
     const featured = managedCatalog.templates.filter(item => item.published.featured);
     $('featuredCatalog').hidden = !featured.length;
     drawManagedTemplates(featured, $('featuredTemplates'));
@@ -677,7 +682,7 @@ async function startCheckout(id, item, draft, accepted = false) {
       return;
     }
     const response = await checkoutPost('create-order', {
-      attemptToken, templateId: id, confirmedAmount: item.discount ?? item.price, draft, policyAcceptance: policyVersion,
+      attemptToken, templateId: id, confirmedAmount: item.discount ?? item.price, draft, policyAcceptance: currentPolicyVersion(),
     });
     const order = await response.json();
     if (!response.ok) {

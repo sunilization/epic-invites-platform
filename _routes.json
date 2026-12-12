@@ -1,1 +1,1 @@
-{"version":1,"include":["/admin","/admin/*","/api","/api/*"],"exclude":[]}
+{"version":1,"include":["/admin","/admin/*","/api","/api/*","/policies/refunds.html","/policies/terms.html","/policies/privacy.html","/policies/contact.html","/policies/delivery.html"],"exclude":[]}

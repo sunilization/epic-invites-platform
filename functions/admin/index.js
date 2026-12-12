@@ -16,6 +16,7 @@ const page = `<!doctype html>
 <button data-section="orders">Customer orders</button>
 <button data-section="downloads">Download activity</button>
 <button data-section="settings">Website settings</button>
+<button data-section="business">Business &amp; Support</button>
 <button data-section="audit">Admin activity</button>
 </nav>
 <main>

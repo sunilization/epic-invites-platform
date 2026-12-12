@@ -1,3 +1,4 @@
+import { businessPolicySettings, loadBusinessPolicy, renderPolicyPages, verifiedPublicEmail } from '../../lib/business-policy.js';
 import { liveRevenue } from '../../lib/live-revenue.js';
 import { checkoutActivity } from '../../lib/checkout-activity.js';
 import { InputError, json, listCatalog, readLimited, validId } from '../../lib/catalog.js';
@@ -115,6 +116,16 @@ export async function onRequestGet({ env, data, request }) {
   try {
     const db = env.CATALOG_DB;
     const params = request ? new URL(request.url).searchParams : new URLSearchParams();
+    if (params.has('businessPolicyHistory')) {
+      const current = await loadBusinessPolicy(db);
+      if (!current) throw new InputError('Business policy storage is not configured.', 503);
+      const before = params.has('before') ? integer(Number(params.get('before')),1,Number.MAX_SAFE_INTEGER) : current.revision + 1;
+      const { results } = await db.prepare(
+        'SELECT revision,published,created_at,actor FROM epic_business_policy_versions WHERE revision<? ORDER BY revision DESC LIMIT 21'
+      ).bind(before).all();
+      const versions = results.slice(0,20);
+      return json({ versions, next:results.length > 20 ? versions.at(-1).revision : null });
+    }
     if (params.has('history')) {
       const id = params.get('history');
       const record = await template(db, id);
@@ -126,7 +137,7 @@ export async function onRequestGet({ env, data, request }) {
       const versions = results.slice(0, 20);
       return json({ versions, next: results.length > 20 ? versions.at(-1).revision : null });
     }
-    const [catalog, audit, history, testCheckout, liveCheckoutRevenue] = await Promise.all([
+    const [catalog, audit, history, testCheckout, liveCheckoutRevenue, businessDraft, businessPublished] = await Promise.all([
       listCatalog(db, true),
       db.prepare('SELECT created_at, actor, action, target FROM epic_admin_audit ORDER BY id DESC LIMIT 100').all(),
       activity(env.DOWNLOAD_DB).catch(error => {
@@ -135,9 +146,16 @@ export async function onRequestGet({ env, data, request }) {
       }),
       checkoutActivity(db).catch(() => null),
       env.LIVE_CHECKOUT_DB && env.LIVE_CHECKOUT_DB !== db ? liveRevenue(env.LIVE_CHECKOUT_DB).catch(() => null) : null,
+      loadBusinessPolicy(db),
+      loadBusinessPolicy(db,true),
     ]);
     return json({
-      ...catalog, ...history, testCheckout, liveCheckoutRevenue, audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
+      ...catalog, ...history, testCheckout, liveCheckoutRevenue,
+      businessPolicy: businessDraft ? {
+        revision:businessDraft.revision, settings:businessDraft.settings, publishedRevision:businessPublished?.revision ?? null,
+        supportVerified:Boolean(verifiedPublicEmail(businessDraft.settings,env)),
+      } : null,
+      audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
     });
   } catch (error) {
     if (error instanceof InputError) return json({ error: error.message }, error.status);
@@ -153,6 +171,26 @@ export async function onRequestPost({ request, env, data }) {
     await checkWriteLimit(db, data.admin);
     const input = await body(request);
     const { action, id } = input;
+    if (action === 'business-policy') {
+      const seen = await loadBusinessPolicy(db);
+      if (!seen) throw new InputError('Business policy storage is not configured.', 503);
+      const revision = integer(input.revision,1,Number.MAX_SAFE_INTEGER-1);
+      if (seen.revision !== revision) throw new InputError('Business settings changed. Reload and try again.',409);
+      if (typeof input.publish !== 'boolean') throw new InputError('Select draft or publish.');
+      const settings = businessPolicySettings(input.settings || {});
+      const supportEmail = verifiedPublicEmail(settings,env);
+      if (input.publish && (!supportEmail || !settings.legalName || !settings.registrationType ||
+        !settings.customerPhone || !settings.grievanceDesignation || input.confirmedLegalDetails !== true)) {
+        throw new InputError('Publishing requires a verified support mailbox and confirmed legal, registration, phone and grievance details.');
+      }
+      const pages = renderPolicyPages(settings,{ published:input.publish,supportEmail });
+      await audited(db,db.prepare(
+        'INSERT INTO epic_business_policy_versions(revision,settings,pages,published,actor) ' +
+        'SELECT ?,?,?,?,? WHERE (SELECT MAX(revision) FROM epic_business_policy_versions)=?'
+      ).bind(revision + 1,JSON.stringify(settings),JSON.stringify(pages),Number(input.publish),data.admin,revision),
+      data.admin,input.publish ? 'publish-business-policy' : 'save-business-policy','business-support');
+      return json({ revision:revision + 1 });
+    }
     if (action === 'settings') {
       const settings = {};
       for (const [field, limit] of Object.entries(settingFields)) settings[field] = string(input[field], limit);
