@@ -713,6 +713,7 @@ test('business settings require verification to publish and retain accepted snap
   assert.equal((await post({...input,revision:2,publish:false,settings:{...input.settings,address:'New draft'}})).status,200);
   const { onRequestGet:policyPage } = await import('../functions/policies/[page].js');
   const response = await policyPage({env,request:new Request('https://epicinvites.co.in/policies/contact.html'),params:{page:'contact.html'}});
+  assert.equal(response.headers.get('Cache-Control'),'no-store, no-transform');
   assert.equal(await response.text(),JSON.parse(saved).contact);
   const preview = await policyPage({env,request:new Request(url + '/policies/contact.html'),params:{page:'contact.html'}});
   assert.match(await preview.text(),/New draft/);

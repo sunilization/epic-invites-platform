@@ -13,7 +13,9 @@ export async function onRequestGet({ request, env, params }) {
   const html = preview && !email && row.pages[name] ?
     row.pages[name].replace(/<dt>Email<\/dt><dd>[^]*?<\/dd>/g,'') : pages[name];
   return new Response(html,{headers:{
-    'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+    'Content-Type':'text/html; charset=utf-8',
+    'Cache-Control':name === 'contact' ? 'no-store, no-transform' : 'no-store',
+    'X-Content-Type-Options':'nosniff',
     ...(preview || !row.published ? {'X-Robots-Tag':'noindex'} : {}),
   }});
 }
