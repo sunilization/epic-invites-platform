@@ -47,6 +47,7 @@ function localDatabase() {
   sql.exec(readFileSync(new URL('../migrations/0007_live_finance.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0008_template_versions.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0009_business_policy.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0010_grievances.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0005_heritage_notifications.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
@@ -57,7 +58,7 @@ function localDatabase() {
         all() { return { results: statement.all(...params) }; },
         first() { return statement.get(...params); },
         run() { return { meta: { changes: statement.run(...params).changes } }; },
-        execute() { return /^SELECT/i.test(query) ? this.all() : this.run(); },
+        execute() { return /^(SELECT)|\bRETURNING\b/i.test(query) ? this.all() : this.run(); },
       };
     },
     async batch(statements) {
@@ -717,4 +718,44 @@ test('business settings require verification to publish and retain accepted snap
   assert.match(await preview.text(),/New draft/);
   assert.equal(preview.headers.get('X-Robots-Tag'),'noindex');
   assert.equal((await read()).audit.filter(item=>item.target==='business-support').length,2);
+});
+
+test('grievances require private tracking, preserve the recorded copy and stay gated in Production',async()=>{
+  const publicApi = await import('../functions/api/grievances.js');
+  const adminApi = await import('../functions/api/admin/grievances.js');
+  const { resolutionDeadline } = await import('../functions/lib/grievances.js');
+  const preview = 'https://admin-management.epic-invites-platform.pages.dev';
+  const db = localDatabase();
+  const env = { CATALOG_DB:db, EPIC_VERIFIED_SUPPORT_EMAIL:'support@epicinvites.co.in' };
+  const data = {admin:'officer@example.test'};
+  const request = (host,path,body,origin=host) => new Request(host+path,{
+    method:'POST',headers:{Origin:origin,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:JSON.stringify(body),
+  });
+  const call = (input,host=preview) => publicApi.onRequestPost({env,request:request(host,'/api/grievances',input)});
+  const admin = input => adminApi.onRequestPost({env,data,request:request(preview,'/api/admin/grievances',input)});
+  assert.equal((await call({action:'file',complaint:'fixture'},'https://epicinvites.co.in')).status,503);
+  assert.equal((await publicApi.onRequestPost({env,request:request(preview,'/api/grievances',{action:'file'},'https://other.example')})).status,403);
+  const filed = await call({action:'file',complaint:'Fixture <script> complaint'});
+  assert.equal(filed.status,201);
+  const row = await filed.json();
+  assert.notEqual(db.prepare('SELECT tracking_hash FROM epic_grievances').first().tracking_hash,row.trackingCode);
+  const track = {action:'track',reference:row.id,trackingCode:row.trackingCode};
+  assert.equal((await call({...track,trackingCode:'a'.repeat(48)})).status,404);
+  assert.equal((await call(track)).headers.get('Cache-Control'),'no-store');
+  assert.equal((await admin({action:'resolve',id:row.id,revision:1,text:'Premature'})).status,409);
+  assert.equal((await admin({action:'record',id:row.id,revision:1,text:'Recorded copy'})).status,200);
+  assert.equal((await admin({action:'record',id:row.id,revision:2,text:'Overwrite'})).status,409);
+  assert.equal((await admin({action:'resolve',id:row.id,revision:2,text:'Resolution sent'})).status,200);
+  const status = await (await call(track)).json();
+  assert.equal(status.recorded_copy,'Recorded copy');
+  assert.equal(status.resolution,'Resolution sent');
+  assert.equal(status.trackingCode,undefined);
+  for(let n=0;n<4;n++) assert.equal((await call({action:'file',complaint:'Rate test'})).status,201);
+  assert.equal((await call({action:'file',complaint:'Rate test'})).status,429);
+  assert.equal((await admin({action:'intake',text:'Support fixture',receivedAt:'2026-02-31T09:00'})).status,400);
+  const manual = await admin({action:'intake',text:'Support fixture',receivedAt:'2025-01-31T09:00'});
+  assert.equal(manual.status,201);
+  assert.equal((await manual.json()).due_at, Date.parse('2025-02-28T09:00:00+05:30') / 1000);
+  assert.equal(resolutionDeadline(Date.parse('2025-01-31T18:50:00Z')/1000),Date.parse('2025-02-28T18:50:00Z')/1000);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM epic_admin_audit WHERE action LIKE 'grievance-%'").first().n,3);
 });

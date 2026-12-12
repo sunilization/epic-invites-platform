@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>File or track a complaint | EPIC INVITES</title>
+<link rel="stylesheet" href="/policies/policy.css">
+<script src="/policies/grievances.js" defer></script>
+</head>
+<body>
+<header><a href="/">EPIC INVITES</a></header>
+<main>
+  <h1>File or track a complaint</h1>
+  <p>For email or phone support, see the <a href="/policies/contact.html">Contact &amp; Grievance Policy</a>.</p>
+  <h2>File a complaint</h2>
+  <form id="fileComplaint">
+    <label for="complaint">Describe what happened</label>
+    <p id="privacyHint">Include the order reference if helpful. Omit passwords, PINs, full card numbers and invitation guest details.</p>
+    <textarea id="complaint" required maxlength="4000" rows="6" aria-describedby="privacyHint"></textarea>
+    <button type="submit">Submit complaint</button>
+  </form>
+  <h2>Track a complaint</h2>
+  <form id="trackComplaint" autocomplete="off">
+    <label for="reference">Complaint reference</label>
+    <input id="reference" required maxlength="19">
+    <label for="trackingCode">Private tracking code</label>
+    <input id="trackingCode" type="password" required maxlength="48">
+    <button type="submit">Check status</button>
+  </form>
+  <p id="complaintStatus" role="status"></p>
+  <section id="complaintReceipt" hidden aria-labelledby="receiptHeading">
+    <h2 id="receiptHeading">Complaint receipt</h2>
+    <p id="trackingReminder" hidden>Save this receipt. Its private tracking code is needed to view the recorded complaint and resolution.</p>
+    <pre id="receiptText"></pre>
+    <button type="button" id="downloadReceipt">Download receipt</button>
+  </section>
+</main>
+</body>
+</html>

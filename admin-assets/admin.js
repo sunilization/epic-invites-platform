@@ -6,7 +6,7 @@ const nav = document.querySelector('nav');
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const sectionNames = {
   overview: 'Overview', templates: 'Templates', categories: 'Categories', pricing: 'Pricing',
-  orders: 'Customer orders', downloads: 'Download activity', settings: 'Website settings', audit: 'Admin activity', business: 'Business & Support',
+  orders: 'Customer orders', downloads: 'Download activity', settings: 'Website settings', audit: 'Admin activity', business: 'Business & Support', grievances: 'Grievances',
 };
 let state;
 let section = 'overview';
@@ -42,10 +42,10 @@ function money(paise) {
   return currency.format(paise / 100);
 }
 
-async function request(method = 'GET', body, search = '', type = 'application/json') {
+async function request(method = 'GET', body, search = '', type = 'application/json', endpoint = '/api/admin') {
   let response;
   try {
-    response = await fetch('/api/admin' + search, {
+    response = await fetch(endpoint + search, {
       method, cache: 'no-store', redirect: 'manual', headers: {
         ...(method !== 'GET' ? { 'X-Epic-Admin': '1', 'Content-Type': type } : {}),
       },
@@ -493,6 +493,91 @@ function drawBusinessPolicy() {
   void showHistory();
 }
 
+function drawGrievances() {
+  const endpoint = '/api/admin/grievances';
+  const get = search => request('GET', undefined, search, undefined, endpoint);
+  const post = input => request('POST', input, '', undefined, endpoint);
+  const stateOf = row => row.resolved_at ? 'Resolved' : row.recorded_at ? 'In review' : 'Acknowledged';
+  const intake = element('form',undefined,content);
+  element('h2','Record a complaint received by email or phone',intake);
+  const text = field(intake,'Complaint as received','complaint','',{tag:'textarea',props:{required:true,maxLength:4000,rows:4}});
+  element('p','Send the receipt and private tracking code to the verified complainant through the original support channel.',intake);
+  const received = field(intake,'Received at (India Standard Time)','receivedAt','',{props:{type:'datetime-local',required:true}});
+  const receipt = element('pre',undefined,intake);
+  button(intake,'Create support receipt',async event=>{
+    if (!intake.reportValidity()) return;
+    event.currentTarget.disabled = true;
+    try {
+      const row = await post({action:'intake',text:text.value,receivedAt:received.value});
+      receipt.textContent = 'Reference: ' + row.id + '\nPrivate tracking code: ' + row.trackingCode +
+        '\nAcknowledged: ' + date(row.acknowledged_at) + '\nResolution due: ' + date(row.due_at) +
+        '\n\nComplaint as received\n' + row.complaint;
+      intake.reset();
+      await list();
+    } catch (error) { receipt.textContent = error.message; }
+    finally { intake.querySelector('button').disabled = false; }
+  });
+  intake.addEventListener('submit',event=>event.preventDefault());
+  element('h2','Complaint queue',content);
+  const queue = element('div',undefined,content);
+  const details = element('section',undefined,content);
+
+  async function list(after) {
+    queue.replaceChildren();
+    try {
+      const search = after ? '?before=' + after.created_at + '&cursor=' + encodeURIComponent(after.id) : '';
+      const {rows,more} = await get(search);
+      const items = element('ul',undefined,queue);
+      for (const row of rows) {
+        const item = element('li',undefined,items);
+        const lateAck = row.acknowledged_at - row.created_at > 48 * 3600;
+        const overdue = !row.resolved_at && row.due_at * 1000 < Date.now();
+        button(item,row.id,()=>open(row.id));
+        item.append(' ' + stateOf(row) + ' · ' + row.source + ' · Due ' + date(row.due_at) + (overdue ? ' · Overdue' : '') + (lateAck ? ' · Late acknowledgement' : ''));
+      }
+      if (!rows.length) element('p','No complaints on this page.',queue);
+      if (more) button(queue,'Older complaints',()=>list(rows.at(-1)));
+      if (after) button(queue,'Newest complaints',()=>list());
+    } catch (error) { queue.textContent = error.message; }
+  }
+
+  async function open(id) {
+    details.replaceChildren();
+    try {
+      const row = await get('?id=' + encodeURIComponent(id));
+      element('h2',row.id + ' · ' + stateOf(row),details);
+      element('p','Acknowledged ' + date(row.acknowledged_at) + ' · Due ' + date(row.due_at),details);
+      element('h3','Complaint as submitted',details);
+      element('pre',row.complaint,details);
+      if (row.recorded_copy) {
+        element('h3','Recorded complaint copy',details);
+        element('pre',row.recorded_copy,details);
+      }
+      if (row.resolution) {
+        element('h3','Resolution',details);
+        element('pre',row.resolution,details);
+        return;
+      }
+      const form = element('form',undefined,details);
+      const record = !row.recorded_at;
+      const input = field(form,record ? 'Complaint as recorded by the grievance officer' : 'Resolution for the complainant',
+        'reply',record ? row.complaint : '',{tag:'textarea',props:{required:true,maxLength:4000,rows:4}});
+      const status = element('p',undefined,form,{role:'status'});
+      const save = button(form,record ? 'Provide recorded copy' : 'Resolve complaint',async ()=>{
+        if (!form.reportValidity()) return;
+        save.disabled = true;
+        try {
+          await post({action:record ? 'record' : 'resolve',id,revision:row.revision,text:input.value});
+          await Promise.all([open(id),list()]);
+        } catch (error) { status.textContent=error.message; }
+        finally { save.disabled=false; }
+      });
+      form.addEventListener('submit',event=>event.preventDefault());
+    } catch (error) { details.textContent=error.message; }
+  }
+  void list();
+}
+
 function render() {
   content.replaceChildren();
   element('h1', sectionNames[section], content, { id: 'heading' });
@@ -500,7 +585,7 @@ function render() {
     if (item.dataset.section === section) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
-  const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings, business: drawBusinessPolicy };
+  const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings, business: drawBusinessPolicy, grievances: drawGrievances };
   if (draw[section]) draw[section]();
   if (section === 'orders') {
     drawLiveRevenue();
