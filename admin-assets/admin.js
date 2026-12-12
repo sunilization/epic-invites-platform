@@ -277,14 +277,15 @@ function mediaPanel(record) {
   }
   element('h2', 'Draft preview and editor compatibility', panel);
   const base = '/api/admin/media/' + encodeURIComponent(record.id) + '/';
-  if (draft.thumbnail) element('img', undefined, panel, { src: base + 'thumbnail', alt: draft.name, className: 'thumb' });
+  const revisionQuery = '?revision=' + record.revision;
+  if (draft.thumbnail) element('img', undefined, panel, { src: base + 'thumbnail' + revisionQuery, alt: draft.name, className: 'thumb' });
   if (draft.html) {
     element('p', draft.embeddedEditor ?
       'A built-in invitation editor was detected. Check its controls in the preview. It is separate from the Classic customer editor.' :
       'Standalone HTML. The Classic customer editor cannot edit fields in this file.', panel);
-    const preview = element('iframe', undefined, panel, { title: 'Draft invitation preview', loading: 'lazy' });
+    const preview = element('iframe', undefined, panel, { title: 'Draft invitation preview' });
     preview.setAttribute('sandbox', draft.interactive ? 'allow-scripts allow-forms' : '');
-    preview.src = base + 'html';
+    preview.src = base + 'html' + revisionQuery;
   } else if (draft.kind === 'uploaded') {
     element('p', 'Upload HTML to preview the invitation. Embed images, audio and fonts in the file.', panel);
   } else {

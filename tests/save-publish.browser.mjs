@@ -267,8 +267,12 @@ try {
       name:'replacement.html',mimeType:'text/html',
       buffer:Buffer.from('<!doctype html><html><h1>Replacement</h1></html>'),
     });
+    const replaceResponse = admin.waitForResponse(response=>response.request().method()==='PUT' && response.url().includes('type=html'));
     await admin.getByRole('button',{name:'Replace invitation html'}).click();
-    await invitation.getByRole('heading',{name:'Replacement'}).waitFor();
+    assert.equal((await replaceResponse).status(),200);
+    await admin.getByText('Standalone HTML.',{exact:false}).waitFor();
+    await admin.locator('iframe[title="Draft invitation preview"]').scrollIntoViewIfNeeded();
+    await invitation.getByRole('heading',{name:'Replacement'}).waitFor({state:'attached',timeout:8000});
     const historyResponse = admin.waitForResponse(response => response.url().includes('/api/admin?history='),{timeout:7000});
     await admin.getByRole('button',{name:'View version history'}).evaluate(button=>button.click());
     const historyResult = await historyResponse.catch(async error=>{

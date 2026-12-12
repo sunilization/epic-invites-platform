@@ -64,7 +64,7 @@ export async function readLimited(request, limit) {
 }
 
 export function invitationPolicy(interactive = false) {
-  const media = interactive ? " script-src 'unsafe-inline'; media-src data: blob:; font-src data:; img-src data: blob:;" : ' img-src data:;';
+  const media = interactive ? " script-src 'unsafe-inline'; worker-src blob:; media-src data: blob:; font-src data:; img-src data: blob:;" : ' img-src data:;';
   return "default-src 'none'; style-src 'unsafe-inline'; frame-src about:; base-uri 'none'; form-action 'none';" + media;
 }
 
