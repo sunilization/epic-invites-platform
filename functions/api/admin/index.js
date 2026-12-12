@@ -1,3 +1,4 @@
+import { liveRevenue } from '../../lib/live-revenue.js';
 import { checkoutActivity } from '../../lib/checkout-activity.js';
 import { InputError, json, listCatalog, readLimited, validId } from '../../lib/catalog.js';
 
@@ -110,7 +111,7 @@ export async function onRequestGet({ env, data }) {
   if (!env.CATALOG_DB) return json({ error: 'Catalog database is not configured.' }, 503);
   try {
     const db = env.CATALOG_DB;
-    const [catalog, audit, history, testCheckout] = await Promise.all([
+    const [catalog, audit, history, testCheckout, liveCheckoutRevenue] = await Promise.all([
       listCatalog(db, true),
       db.prepare('SELECT created_at, actor, action, target FROM epic_admin_audit ORDER BY id DESC LIMIT 100').all(),
       activity(env.DOWNLOAD_DB).catch(error => {
@@ -118,9 +119,10 @@ export async function onRequestGet({ env, data }) {
         return { orders: null, downloads: null, activityUnavailable: true };
       }),
       checkoutActivity(db).catch(() => null),
+      env.LIVE_CHECKOUT_DB && env.LIVE_CHECKOUT_DB !== db ? liveRevenue(env.LIVE_CHECKOUT_DB).catch(() => null) : null,
     ]);
     return json({
-      ...catalog, ...history, testCheckout, audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
+      ...catalog, ...history, testCheckout, liveCheckoutRevenue, audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
     });
   } catch (error) {
     console.error('Admin catalog read failed', error.name);

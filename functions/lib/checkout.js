@@ -9,21 +9,57 @@ const attemptPattern = /^[a-f0-9]{64}$/;
 const orderPattern = /^order_[A-Za-z0-9]{1,64}$/;
 const paymentPattern = /^pay_[A-Za-z0-9]{1,64}$/;
 const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+const previewOrigin = 'https://admin-management.epic-invites-platform.pages.dev';
+const productionOrigin = 'https://epicinvites.co.in';
 
 export function testCheckoutEnabled(env) {
   return env.EPIC_CHECKOUT_MODE === 'test' && /^rzp_test_[a-zA-Z0-9]+$/.test(env.RAZORPAY_KEY_ID || '') &&
     Boolean(env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET && env.CATALOG_DB && env.CATALOG_MEDIA);
 }
 
+function checkoutMode(request, env) {
+  const origin = new URL(request.url).origin;
+  if (origin === previewOrigin && testCheckoutEnabled(env)) return 'test';
+  if (origin === productionOrigin && liveCheckoutConfigured(env)) return 'live';
+  return null;
+}
+
+export function liveCheckoutConfigured(env) {
+  return Boolean(env.EPIC_CHECKOUT_MODE === 'live' &&
+    /^rzp_live_[a-zA-Z0-9]+$/.test(env.RAZORPAY_LIVE_KEY_ID || '') &&
+    env.RAZORPAY_LIVE_KEY_SECRET && env.RAZORPAY_LIVE_WEBHOOK_SECRET &&
+    env.CATALOG_DB && env.CATALOG_MEDIA && env.LIVE_CHECKOUT_DB && env.LIVE_CHECKOUT_MEDIA &&
+    env.LIVE_CHECKOUT_DB !== env.CATALOG_DB && env.LIVE_CHECKOUT_MEDIA !== env.CATALOG_MEDIA);
+}
+
+export function checkoutProcessingAvailable(request, env) {
+  return checkoutMode(request, env) === 'test';
+}
+
 export function checkoutAvailable(request, env) {
-  return new URL(request.url).origin === 'https://admin-management.epic-invites-platform.pages.dev' &&
-    testCheckoutEnabled(env);
+  return checkoutProcessingAvailable(request, env) && env.EPIC_CHECKOUT_PAUSE_NEW_ORDERS !== 'true';
+}
+
+export function liveCheckoutAvailability(request, env) {
+  const processing = checkoutMode(request, env) === 'live';
+  const liveCheckout = processing && env.EPIC_LIVE_NEW_ORDERS === 'enabled' &&
+    env.EPIC_CHECKOUT_PAUSE_NEW_ORDERS !== 'true';
+  return { liveCheckout, liveCheckoutRecovery: processing && !liveCheckout };
 }
 
 export async function checkoutResponse(request, env, action) {
-  if (!checkoutAvailable(request, env)) return json({ error: 'Paid checkout is currently unavailable.' }, 503);
+  const mode = checkoutMode(request, env);
+  if (!mode) return json({ error: 'Paid checkout is currently unavailable.' }, 503);
+  const checkout = mode === 'live' ? {
+    ...env,
+    CHECKOUT_DB: env.LIVE_CHECKOUT_DB,
+    CHECKOUT_MEDIA: env.LIVE_CHECKOUT_MEDIA,
+    RAZORPAY_KEY_ID: env.RAZORPAY_LIVE_KEY_ID,
+    RAZORPAY_KEY_SECRET: env.RAZORPAY_LIVE_KEY_SECRET,
+    RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_LIVE_WEBHOOK_SECRET,
+  } : env;
   try {
-    return await action();
+    return await action(checkout, mode);
   } catch (error) {
     if (error instanceof InputError) return json({ error: error.message }, error.status);
     return json({ error: 'Checkout service is temporarily unavailable.' }, 503);
@@ -42,7 +78,7 @@ async function signatureMatches(secret, input, signature) {
   return crypto.subtle.verify('HMAC', key, bytes, input);
 }
 
-async function provider(env, path, options = {}) {
+export async function provider(env, path, options = {}) {
   const key = env.RAZORPAY_KEY_SECRET;
   if (!/^[!-~]+$/.test(key)) {
     throw new InputError('Payment provider credentials require attention.', 502);
@@ -92,17 +128,21 @@ function orderResponse(env, order) {
   return json({ state: 'pending', key_id: env.RAZORPAY_KEY_ID, order_id: order.provider_order_id, amount: order.amount, currency: order.currency });
 }
 
-export async function createOrder(request, env) {
+export async function createOrder(request, env, mode) {
+  if (env.EPIC_CHECKOUT_PAUSE_NEW_ORDERS === 'true' ||
+    (mode === 'live' && env.EPIC_LIVE_NEW_ORDERS !== 'enabled')) {
+    return json({ error: 'New checkout orders are currently paused.' }, 503);
+  }
   const input = await checkoutBody(request, 6_025_000);
   const hash = await attemptHash(input.attemptToken);
-  const db = env.CATALOG_DB;
+  const db = env.CHECKOUT_DB || env.CATALOG_DB;
   const existing = await getAttempt(db, hash);
   if (existing) {
     if (existing.template_id !== input.templateId) throw new InputError('The checkout attempt belongs to another invitation.', 409);
     return orderResponse(env, existing);
   }
 
-  const item = await publishedTemplate(db, input.templateId);
+  const item = await publishedTemplate(env.CATALOG_DB, input.templateId);
   const amount = item.discount ?? item.price;
   if (item.free || !['classic', 'uploaded'].includes(item.kind) || !Number.isSafeInteger(amount) || amount < 100 || (item.kind === 'uploaded' && !item.html)) {
     throw new InputError('This invitation is unavailable for paid checkout.', 409);
@@ -121,7 +161,7 @@ export async function createOrder(request, env) {
   }
 
   try {
-    if (classic !== null) await env.CATALOG_MEDIA.put(artifact, classic);
+    if (classic !== null) await (env.CHECKOUT_MEDIA || env.CATALOG_MEDIA).put(artifact, classic);
     else if (!await env.CATALOG_MEDIA.head(artifact)) throw new InputError('The invitation file is unavailable.', 409);
     const order = await provider(env, '/orders', {
       method: 'POST',
@@ -145,7 +185,8 @@ async function reconcile(env, order, paymentId, payment) {
     payment.amount !== order.amount || payment.currency !== order.currency) {
     throw new InputError('Payment does not match the order.', 409);
   }
-  const db = env.CATALOG_DB;
+  const db = env.CHECKOUT_DB || env.CATALOG_DB;
+  if (env.CHECKOUT_DB) return reconcileLive(db, order, paymentId, payment);
   if (payment.status === 'refunded' || payment.amount_refunded > 0) {
     await db.prepare("UPDATE epic_checkout_attempts SET state='refunded' WHERE attempt_hash=? AND state IN ('pending','captured') AND (provider_payment_id IS NULL OR provider_payment_id=?)")
       .bind(order.attempt_hash, paymentId).run();
@@ -160,9 +201,40 @@ async function reconcile(env, order, paymentId, payment) {
   return saved.state;
 }
 
+async function reconcileLive(db, order, paymentId, payment) {
+  if (!['captured', 'refunded'].includes(payment.status)) return order.state;
+  const refunded = payment.amount_refunded ?? 0;
+  if (!Number.isSafeInteger(refunded) || refunded < 0 || refunded > order.amount ||
+    (payment.status === 'refunded' && refunded !== order.amount)) {
+    throw new InputError('Payment refund details are awaiting reconciliation.', 503);
+  }
+  const nonnegative = amount => Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
+  await db.batch([
+    db.prepare(
+      "UPDATE epic_checkout_attempts SET provider_payment_id=?, captured_at=COALESCE(captured_at,unixepoch()), " +
+      "state=CASE WHEN ?=amount THEN 'refunded' ELSE state END " +
+      "WHERE attempt_hash=? AND state IN ('captured','refunded') AND provider_payment_id=?"
+    ).bind(paymentId, refunded, order.attempt_hash, paymentId),
+    db.prepare(
+      "UPDATE epic_checkout_attempts SET provider_payment_id=?, captured_at=unixepoch(), " +
+      "state=CASE WHEN ?=amount THEN 'refunded' ELSE 'captured' END WHERE attempt_hash=? AND state='pending'"
+    ).bind(paymentId, refunded, order.attempt_hash),
+    db.prepare(
+      "INSERT INTO epic_live_payment_finance(attempt_hash,payment_id,gross,refunded,fee,tax) " +
+      "SELECT attempt_hash,provider_payment_id,amount,?,?,? FROM epic_checkout_attempts " +
+      "WHERE attempt_hash=? AND provider_payment_id=? AND state IN ('captured','refunded') " +
+      "ON CONFLICT(attempt_hash) DO UPDATE SET refunded=MAX(refunded,excluded.refunded), " +
+      "fee=COALESCE(excluded.fee,fee),tax=COALESCE(excluded.tax,tax)"
+    ).bind(refunded, nonnegative(payment.fee), nonnegative(payment.tax), order.attempt_hash, paymentId),
+  ]);
+  const saved = await getAttempt(db, order.attempt_hash);
+  if (saved.provider_payment_id !== paymentId) throw new InputError('Another payment already fulfilled this attempt.', 409);
+  return saved.state;
+}
+
 export async function verifyPayment(request, env) {
   const input = await checkoutBody(request);
-  const order = await getAttempt(env.CATALOG_DB, await attemptHash(input.attemptToken));
+  const order = await getAttempt(env.CHECKOUT_DB || env.CATALOG_DB, await attemptHash(input.attemptToken));
   const paymentId = input.razorpay_payment_id;
   if (!order?.provider_order_id || order.provider_order_id !== input.razorpay_order_id ||
     typeof paymentId !== 'string' || !paymentPattern.test(paymentId) ||
@@ -181,7 +253,7 @@ export async function paymentWebhook(request, env) {
   }
   const eventId = request.headers.get('x-razorpay-event-id') || '';
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(eventId)) throw new InputError('Invalid webhook event.');
-  const db = env.CATALOG_DB;
+  const db = env.CHECKOUT_DB || env.CATALOG_DB;
   const seen = await db.prepare('SELECT event_id FROM epic_checkout_webhooks WHERE event_id=?').bind(eventId).first();
   if (seen) return json({ received: true });
   let event;
@@ -205,13 +277,32 @@ export async function paymentWebhook(request, env) {
         }
       } else {
         const state = await reconcile(env, order, paymentId, payment);
-        if (state === 'pending' || (event.event === 'refund.processed' && state !== 'refunded')) {
+        if (state === 'pending' || (event.event === 'refund.processed' && !env.CHECKOUT_DB && state !== 'refunded')) {
           throw new InputError('Payment status is awaiting reconciliation.', 503);
+        }
+        if (event.event === 'refund.processed' && env.CHECKOUT_DB) {
+          await recordLiveRefund(env, event, paymentId, payment.amount_refunded);
         }
       }
     }
   }
   return recordWebhook(db, eventId);
+}
+
+async function recordLiveRefund(env, event, paymentId, refundedTotal) {
+  const id = event.payload?.refund?.entity?.id;
+  if (typeof id !== 'string' || !/^rfnd_[a-zA-Z0-9]{1,64}$/.test(id)) throw new InputError('Invalid webhook refund.');
+  const refund = await provider(env, '/refunds/' + id);
+  if (refund.id !== id || refund.payment_id !== paymentId || refund.currency !== 'INR' ||
+    refund.status !== 'processed' || !Number.isSafeInteger(refund.amount) || refund.amount <= 0 ||
+    !Number.isSafeInteger(refundedTotal) || refund.amount > refundedTotal) {
+    throw new InputError('Refund details are awaiting reconciliation.', 503);
+  }
+  await env.CHECKOUT_DB.prepare(
+    'INSERT OR IGNORE INTO epic_live_refunds(refund_id,payment_id,amount) VALUES (?,?,?)'
+  ).bind(id, paymentId, refund.amount).run();
+  const saved = await env.CHECKOUT_DB.prepare('SELECT payment_id,amount FROM epic_live_refunds WHERE refund_id=?').bind(id).first();
+  if (saved?.payment_id !== paymentId || saved.amount !== refund.amount) throw new InputError('Refund details conflict.', 409);
 }
 
 async function recordWebhook(db, eventId) {
@@ -221,7 +312,7 @@ async function recordWebhook(db, eventId) {
 
 export async function checkoutStatus(request, env) {
   const input = await checkoutBody(request);
-  const order = await getAttempt(env.CATALOG_DB, await attemptHash(input.attemptToken));
+  const order = await getAttempt(env.CHECKOUT_DB || env.CATALOG_DB, await attemptHash(input.attemptToken));
   if (!order) throw new InputError('Checkout attempt not found.', 404);
   let state = order.state;
   if (state === 'pending' && input.reconcile === true) {
@@ -238,7 +329,8 @@ export async function checkoutStatus(request, env) {
 
 export async function paidDownload(request, env) {
   const input = await checkoutBody(request);
-  const order = await getAttempt(env.CATALOG_DB, await attemptHash(input.attemptToken));
+  const db = env.CHECKOUT_DB || env.CATALOG_DB;
+  const order = await getAttempt(db, await attemptHash(input.attemptToken));
   if (order?.state !== 'captured') throw new InputError('A verified, captured payment is required.', 403);
   if (order.captured_at < Math.floor(Date.now() / 1000) - 86_400) {
     throw new InputError('This download access has expired. Contact support with your order reference.', 410);
@@ -247,10 +339,12 @@ export async function paidDownload(request, env) {
   if (await reconcile(env, order, order.provider_payment_id, payment) !== 'captured') {
     throw new InputError('A verified, captured payment is required.', 403);
   }
-  const artifact = await env.CATALOG_MEDIA.get(order.artifact_key);
+  const personalized = order.artifact_key.startsWith('checkout/');
+  const storage = personalized ? (env.CHECKOUT_MEDIA || env.CATALOG_MEDIA) : env.CATALOG_MEDIA;
+  const artifact = await storage.get(order.artifact_key);
   if (!artifact) throw new InputError('Your download is temporarily unavailable.', 503);
   const source = await artifact.text();
-  const attachment = htmlAttachment(order.artifact_key.startsWith('checkout/') ? source : frameDocument(source));
-  await countPaidDownload(env.CATALOG_DB, order.attempt_hash, order.template_id).catch(() => {});
+  const attachment = htmlAttachment(personalized ? source : frameDocument(source));
+  await countPaidDownload(db, order.attempt_hash, order.template_id).catch(() => {});
   return attachment;
 }

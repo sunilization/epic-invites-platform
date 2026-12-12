@@ -222,9 +222,9 @@ function page(id, addHistory=true){
   const target=document.getElementById(id); if(!target)return;
   target.classList.add('active');
   if(addHistory){
-    const state={page:id,category:selectedCategory};
+    const state={page:id,category:selectedCategory,...(id==='editorPage' ? {templateId} : {})};
     const current=history.state;
-    if(!current || current.page!==id || current.category!==selectedCategory){
+    if(!current || current.page!==id || current.category!==selectedCategory || current.templateId!==state.templateId){
       history.pushState(state,'', '#'+id.replace('Page','').toLowerCase());
     }
   }
@@ -246,7 +246,7 @@ window.addEventListener('popstate',event=>{
   const state=event.state;
   if(!state || !state.page){page('homePage',false);return;}
   if(state.page==='collectionPage'){showCollection(state.category||'wedding',false);return;}
-  if(state.page==='editorPage'){page('editorPage',false);render();return;}
+  if(state.page==='editorPage'){templateId=state.templateId??null;page('editorPage',false);render();return;}
   page(state.page,false);
 });
 function chooseTemplate(name,i){
@@ -278,23 +278,44 @@ function managedTemplate(id) {
 function priceLabel(amount) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(amount / 100);
 }
+function checkoutModeForCatalog() {
+  if (managedCatalog?.liveCheckout || managedCatalog?.liveCheckoutRecovery) return 'live';
+  return 'test';
+}
+
+function checkoutActions(id) {
+  const mode = checkoutModeForCatalog();
+  const canPay = Boolean(managedCatalog?.[mode + 'Checkout']);
+  const tokenKey = 'epic-' + mode + '-checkout:' + id;
+  const canRecover = Boolean(managedCatalog?.[mode + 'CheckoutRecovery'] && sessionStorage.getItem(tokenKey));
+  const label = canPay ? (mode === 'live' ? 'Pay & Download' : 'Test Pay & Download') : 'Check payment & download';
+  return { mode, canPay, canRecover, label, tokenKey };
+}
+
 function drawEditorPrice() {
   const item = managedTemplate(templateId);
   const canDownload = Boolean(item?.free && catalogAvailable);
-  const canPay = Boolean(item && !item.free && catalogAvailable && managedCatalog.testCheckout);
+  const checkout = checkoutActions(templateId);
+  const canPay = Boolean(item && !item.free && catalogAvailable && checkout.canPay);
+  const canRecover = Boolean(item && !item.free && catalogAvailable && checkout.canRecover);
   const price = document.querySelector('.payment-price');
   price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : '₹199 '));
   if (!item) catalogNode('span', 'one-time', price);
-  $('downloadBtn').textContent = canDownload ? 'Download HTML' : canPay ? 'Test Pay & Download' : 'Checkout unavailable';
-  $('downloadBtn').disabled = (!canDownload && !canPay) || exportPending || paymentPending;
+  $('downloadBtn').textContent = canDownload ? 'Download HTML' : (canPay || canRecover) ? checkout.label : 'Checkout unavailable';
+  $('downloadBtn').disabled = (!canDownload && !canPay && !canRecover) || exportPending || paymentPending;
   $('template').disabled = Boolean(item);
   document.querySelector('.payment-safe').hidden = Boolean(item?.free);
   const paymentBox = $('paymentBox');
   paymentBox.querySelector('p').textContent = item?.free ?
     'Personalise your design and download it as an HTML file.' :
     'Personalise your design and preview it before saving your draft.';
-  paymentBox.querySelector('.note').hidden = Boolean(item?.free) || canPay;
-  $('exportNote').textContent = canPay ? 'Razorpay test mode. No money will be charged.' : item?.free ?
+  paymentBox.querySelector('.note').hidden = Boolean(item?.free) || canPay || canRecover;
+  if (canRecover) {
+    $('exportNote').textContent = 'New payments are paused. Check your existing payment to download your invitation.';
+    return;
+  }
+  $('exportNote').textContent = canPay ? (checkout.mode === 'live' ? 'Pay securely with Razorpay. Your HTML unlocks after payment verification.' :
+    'Razorpay test mode. No money will be charged.') : item?.free ?
     'Your draft is saved in this browser on this device.' :
     'Your draft is saved in this browser on this device. Paid downloads are currently unavailable.';
 }
@@ -362,9 +383,10 @@ function drawManagedTemplates(items, grid) {
         const download = catalogNode('a', 'Download HTML', actions);
         download.href = media + 'html?download';
       } else {
-        if (managedCatalog.testCheckout) {
-          const button = catalogNode('button', 'Test Pay & Download', actions);
-          button.addEventListener('click', () => startTestCheckout(id, item));
+        const checkout = checkoutActions(id);
+        if (checkout.canPay || checkout.canRecover) {
+          const button = catalogNode('button', checkout.label, actions);
+          button.addEventListener('click', () => startCheckout(id, item));
         } else {
           catalogNode('p', 'Paid checkout is currently unavailable.', actions);
         }
@@ -520,13 +542,16 @@ function loadRazorpay() {
   return razorpayScript;
 }
 
-async function startTestCheckout(id, item, draft) {
-  if (paymentPending || !catalogAvailable || !managedCatalog?.testCheckout || !item || item.free) return;
+async function startCheckout(id, item, draft) {
+  if (paymentPending || !catalogAvailable || !item || item.free) return;
+  const checkout = checkoutActions(id);
+  if (!checkout.canPay && !checkout.canRecover) return;
+  const recoveryOnly = !checkout.canPay;
   paymentPending = true;
   drawEditorPrice();
   try {
     // Keep the same server-side reservation on reload, cancellation and network retry.
-    const storageKey = 'epic-test-checkout:' + id;
+    const storageKey = checkout.tokenKey;
     let attemptToken = sessionStorage.getItem(storageKey);
     const isRetry = Boolean(attemptToken);
     if (!attemptToken) {
@@ -542,13 +567,21 @@ async function startTestCheckout(id, item, draft) {
       await saveInvitationFile(response);
       toast('Invitation downloaded.');
     };
+    if (recoveryOnly) {
+      const status = await checkoutPost('checkout-status', { attemptToken, reconcile: true });
+      const current = await status.json();
+      if (!status.ok) throw new Error(current.error || 'Payment status is temporarily unavailable.');
+      if (current.state !== 'captured') throw new Error('A captured payment has not been confirmed.');
+      await download();
+      return;
+    }
     const response = await checkoutPost('create-order', {
       attemptToken, templateId: id, confirmedAmount: item.discount ?? item.price, draft,
     });
     const order = await response.json();
     if (!response.ok) {
       if (Number.isSafeInteger(order.amount)) await loadCatalog();
-      throw new Error(order.error || 'Test checkout is temporarily unavailable.');
+      throw new Error(order.error || 'Checkout is temporarily unavailable.');
     }
     if (order.state === 'captured') {
       await download();
@@ -565,17 +598,18 @@ async function startTestCheckout(id, item, draft) {
       }
       if (current.state !== 'pending') throw new Error('This checkout is no longer payable.');
     }
-    if (!/^rzp_test_[a-zA-Z0-9]+$/.test(order.key_id)) throw new Error('Test checkout is unavailable.');
+    const keyPattern = checkout.mode === 'live' ? /^rzp_live_[a-zA-Z0-9]+$/ : /^rzp_test_[a-zA-Z0-9]+$/;
+    if (!keyPattern.test(order.key_id)) throw new Error('Checkout is unavailable.');
     await loadRazorpay();
     const result = await new Promise((resolve, reject) => {
-      const checkout = new window.Razorpay({
+      const modal = new window.Razorpay({
         key: order.key_id, order_id: order.order_id, amount: order.amount, currency: order.currency,
-        name: 'EPIC INVITES', description: 'Test checkout', retry: { enabled: false },
+        name: 'EPIC INVITES', description: checkout.mode === 'live' ? item.name : 'Test checkout', retry: { enabled: false },
         handler: resolve,
         modal: { ondismiss: () => reject(new Error('Checkout closed. You can retry or retrieve a verified download here.')) },
       });
-      checkout.on('payment.failed', () => reject(new Error('Test payment failed. Please retry.')));
-      checkout.open();
+      modal.on('payment.failed', () => reject(new Error('Payment failed. Retry here to check its status before paying again.')));
+      modal.open();
     });
     const verification = await checkoutPost('verify-payment', {
       attemptToken,
@@ -599,14 +633,14 @@ async function startTestCheckout(id, item, draft) {
 $('downloadBtn').onclick = () => {
   const item = managedTemplate(templateId);
   if (item?.free) return downloadFreeInvitation();
-  return startTestCheckout(templateId, item, readForm());
+  return startCheckout(templateId, item, readForm());
 };
 
 try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}catch(e){projects={}}
 if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}
 if(!history.state || !history.state.page){history.replaceState({page:'homePage',category:'wedding'},'','#home');}
 else if(history.state.page==='collectionPage'){selectedCategory=history.state.category||'wedding';renderCollection(selectedCategory);page('collectionPage',false);}
-else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';page('editorPage',false);render();}
+else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';templateId=history.state.templateId??templateId;page('editorPage',false);render();}
 else{page(history.state.page,false);}
 drawCategories();
 const designPreview = new URLSearchParams(location.search).get('draftTheme');

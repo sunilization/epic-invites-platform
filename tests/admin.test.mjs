@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { protect } from '../functions/lib/admin-auth.js';
 import { onRequestGet, onRequestPost, onRequestPut } from '../functions/api/admin/index.js';
 import { onRequestGet as storefront } from '../functions/api/catalog/index.js';
+import { onRequestGet as settlements } from '../functions/api/admin/settlements.js';
 import { serveMedia } from '../functions/lib/catalog-media.js';
 import { onRequestPost as checkoutStatus } from '../functions/api/checkout-status.js';
 import { onRequestPost as createOrder } from '../functions/api/create-order.js';
@@ -42,6 +43,7 @@ function localDatabase() {
   sql.exec(migration);
   sql.exec(readFileSync(new URL('../migrations/0004_checkout.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0006_activity_reporting.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0007_live_finance.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0005_heritage_notifications.sql', import.meta.url), 'utf8'));
   return {
     prepare(query) {
@@ -372,6 +374,107 @@ test('test credentials cannot enable checkout on production or another Pages URL
   assert.equal((await preview.json()).testCheckout, true);
 });
 
+test('live checkout isolates records, requires an order opt-in and preserves payment processing when paused', async context => {
+  const origin = 'https://epicinvites.co.in';
+  const env = paymentEnvironment();
+  const live = paymentEnvironment();
+  Object.assign(env, {
+    EPIC_CHECKOUT_MODE: 'live',
+    RAZORPAY_LIVE_KEY_ID: 'rzp_live_fixture',
+    RAZORPAY_LIVE_KEY_SECRET: 'live-fixture',
+    RAZORPAY_LIVE_WEBHOOK_SECRET: 'live-webhook-fixture',
+    LIVE_CHECKOUT_DB: live.CATALOG_DB,
+    LIVE_CHECKOUT_MEDIA: live.CATALOG_MEDIA,
+  });
+  const call = (handler, path, body, host = origin) =>
+    handler({ env, request: shopPost(path, body, host, host) });
+  const attemptToken = randomBytes(32).toString('hex');
+  const orderInput = { templateId: 'wedding-1', attemptToken, confirmedAmount: 19900, draft: sampleDraft };
+  let providerCalls = 0;
+  let refundedAmount = 0;
+  let paymentStatus = 'captured';
+  let refundAmount = 0;
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    providerCalls++;
+    assert.equal(options.headers.Authorization,
+      'Basic ' + Buffer.from('rzp_live_fixture:live-fixture').toString('base64'));
+    if (url.endsWith('/orders')) return Response.json(orderFixture);
+    if (url.includes('/settlements/recon/combined?')) {
+      assert.equal(options.method, undefined);
+      assert.equal(new URL(url).searchParams.get('day'), '12');
+      return Response.json({ items: [
+        { type: 'payment', entity_id: 'pay_fixture', amount: 19900, currency: 'INR',
+          credit: 19400, debit: 0, fee: 500, tax: 76, settled: true, settlement_id: 'setl_fixture' },
+        { type: 'refund', entity_id: 'rfnd_partial', payment_id: 'pay_fixture', amount: 5000, currency: 'INR',
+          credit: 0, debit: 5000, fee: 0, tax: 0, on_hold: true, settlement_id: 'setl_fixture' },
+        { type: 'payment', entity_id: 'pay_other', amount: 1, currency: 'INR' },
+      ] });
+    }
+    if (url.includes('/refunds/')) {
+      assert.equal(options.method, undefined);
+      return Response.json({ id: url.split('/').at(-1), payment_id: paymentFixture.id,
+        amount: refundAmount, currency: 'INR', status: 'processed' });
+    }
+    assert.ok(url.endsWith('/payments/' + paymentFixture.id));
+    return Response.json({ ...paymentFixture, status: paymentStatus, amount_refunded: refundedAmount, fee: 500, tax: 76 });
+  });
+  assert.equal((await call(createOrder, 'create-order', orderInput)).status, 503);
+  env.EPIC_LIVE_NEW_ORDERS = 'enabled';
+  assert.equal((await call(createOrder, 'create-order', orderInput, previewOrigin)).status, 503);
+  assert.equal(providerCalls, 0);
+  assert.equal((await call(createOrder, 'create-order', orderInput)).status, 200);
+  assert.equal((await call(createOrder, 'create-order', orderInput)).status, 200);
+  assert.equal(providerCalls, 1);
+  env.EPIC_CHECKOUT_PAUSE_NEW_ORDERS = 'true';
+  assert.equal((await call(createOrder, 'create-order', orderInput)).status, 503);
+
+  const event = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: paymentFixture } } });
+  const webhook = secret => paymentWebhook({ env, request: new Request(origin + '/api/payment-webhook', {
+    method: 'POST', body: event, headers: {
+      'X-Razorpay-Event-Id': 'event_live_fixture',
+      'X-Razorpay-Signature': createHmac('sha256', secret).update(event).digest('hex'),
+    },
+  }) });
+  assert.equal((await webhook(env.RAZORPAY_WEBHOOK_SECRET)).status, 400);
+  assert.equal((await webhook(env.RAZORPAY_LIVE_WEBHOOK_SECRET)).status, 200);
+  assert.equal((await webhook(env.RAZORPAY_LIVE_WEBHOOK_SECRET)).status, 200);
+  assert.equal((await call(paidDownload, 'paid-download', { attemptToken: 'f'.repeat(64) })).status, 403);
+  const file = await call(paidDownload, 'paid-download', { attemptToken });
+  assert.equal(file.status, 200);
+  assert.match(await file.text(), /కృష్ణ/);
+  assert.equal((await env.CATALOG_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_attempts').first()).count, 0);
+  assert.equal((await env.LIVE_CHECKOUT_DB.prepare('SELECT COUNT(*) AS count FROM epic_checkout_attempts').first()).count, 1);
+  function refundWebhook(id, amount) {
+    const payload = JSON.stringify({ event: 'refund.processed', payload: { refund: { entity: { id, payment_id: paymentFixture.id, amount } } } });
+    return paymentWebhook({ env, request: new Request(origin + '/api/payment-webhook', {
+      method: 'POST', body: payload, headers: {
+        'X-Razorpay-Event-Id': 'event_' + id,
+        'X-Razorpay-Signature': createHmac('sha256', env.RAZORPAY_LIVE_WEBHOOK_SECRET).update(payload).digest('hex'),
+      },
+    }) });
+  }
+  refundedAmount = refundAmount = 5000;
+  assert.equal((await refundWebhook('rfnd_partial', refundAmount)).status, 200);
+  assert.equal((await refundWebhook('rfnd_partial', refundAmount)).status, 200);
+  assert.equal((await call(paidDownload, 'paid-download', { attemptToken })).status, 200);
+  const reportRequest = day => settlements({ env, request: new Request('https://admin.epicinvites.co.in/api/admin/settlements?day=' + day) });
+  assert.equal((await reportRequest('2026-02-30')).status, 400);
+  const settlement = await (await reportRequest('2026-12-12')).json();
+  assert.deepEqual(settlement.rows.map(row => [row.status, row.match, row.credit, row.debit]),
+    [['Settled', true, 19400, 0], ['On hold', true, 0, 5000]]);
+  const dashboard = await (await onRequestGet({ env, data: { admin: 'fixture' } })).json();
+  assert.ok(dashboard.liveCheckoutRevenue.every(row => row.gross === 19900 && row.refunded === 5000 && row.net === 14900));
+  assert.ok(dashboard.testCheckout.reports.every(row => row.amount === 0));
+  refundedAmount = 19900;
+  refundAmount = 14900;
+  paymentStatus = 'refunded';
+  assert.equal((await refundWebhook('rfnd_final', refundAmount)).status, 200);
+  assert.equal((await call(paidDownload, 'paid-download', { attemptToken })).status, 403);
+  const final = await (await onRequestGet({ env, data: { admin: 'fixture' } })).json();
+  assert.ok(final.liveCheckoutRevenue.every(row => row.net === 0 && row.refunded === 19900));
+
+});
+
 test('Razorpay authentication errors distinguish upstream status without exposing the response body', async context => {
   let upstreamStatus = 401;
   context.mock.method(globalThis, 'fetch', async () =>
@@ -398,6 +501,12 @@ test('only a signed matching capture permits fulfillment and a refund revokes it
   });
   const { response, input: { attemptToken } } = await reservePayment(env);
   assert.equal(response.status, 200);
+  env.EPIC_CHECKOUT_PAUSE_NEW_ORDERS = 'true';
+  const catalog = await storefront({ env, request: new Request(previewOrigin + '/api/catalog') });
+  const pausedCatalog = await catalog.json();
+  assert.equal(pausedCatalog.testCheckout, false);
+  assert.equal(pausedCatalog.testCheckoutRecovery, true);
+  assert.equal((await reservePayment(env)).response.status, 503);
   const verify = () => verifyPayment({ env, request: paymentPost('verify-payment', {
     attemptToken, razorpay_order_id: orderFixture.id, razorpay_payment_id: paymentFixture.id,
     razorpay_signature: createHmac('sha256', env.RAZORPAY_KEY_SECRET).update(orderFixture.id + '|' + paymentFixture.id).digest('hex'),

@@ -325,7 +325,7 @@ function templateName(id) {
 
 function drawTestSales() {
   element('h2', 'Razorpay Test Mode', content);
-  element('p', 'Test orders generate zero verified income. Live revenue reporting is unavailable.', content);
+  element('p', 'Test orders generate zero verified income.', content);
   const reports = state.testCheckout?.reports ?? [];
   const periods = ['Today', 'This week', 'This month'];
   table(content, ['Period (IST)', 'Captured test orders', 'Simulated amount'], periods.flatMap(period => {
@@ -335,6 +335,53 @@ function drawTestSales() {
   table(content, ['Template', 'Simulated amount', 'Status', 'Date'], (state.testCheckout?.orders ?? []).map(item => [
     templateName(item.template_id), money(item.amount), item.status, date(item.created_at),
   ]), state.testCheckout ? 'No Razorpay test orders recorded.' : 'Razorpay test orders are unavailable.');
+}
+
+function drawLiveRevenue() {
+  element('h2', 'Razorpay Live revenue', content);
+  if (!state.liveCheckoutRevenue) {
+    element('p', 'Live revenue reporting is unavailable.', content);
+    return;
+  }
+  element('p', 'Amounts are grouped by capture date in IST. Net sales subtract recorded refunds. Settlement credits and debits are shown separately.', content);
+  const periods = ['Today', 'This week', 'This month'];
+  table(content, ['Period', 'Captured', 'Gross', 'Refunded', 'Net sales', 'Gateway fee', 'Tax included in fee'], periods.flatMap(period => {
+    const row = state.liveCheckoutRevenue.find(item => item.label === period);
+    if (!row) return [];
+    return [[period, row.orders, money(row.gross), money(row.refunded), money(row.net),
+      row.missing_fee ? 'Incomplete' : money(row.fee ?? 0),
+      row.missing_tax ? 'Incomplete' : money(row.tax ?? 0)]];
+  }));
+  element('h2', 'Settlement reconciliation', content);
+  element('p', 'Compare Razorpay settlement entries with recorded EPIC INVITES payments and refunds.', content);
+  const form = element('form', undefined, content);
+  const day = field(form, 'Settlement date', 'day', '', { props: { type: 'date', required: true } });
+  const submit = element('button', 'Check settlements', form, { type: 'submit' });
+  const results = element('div', undefined, content, { ariaLive: 'polite' });
+  async function load(selectedDay, offset) {
+    submit.disabled = true;
+    results.textContent = 'Checking settlements…';
+    try {
+      const args = new URLSearchParams({ day: selectedDay, offset });
+      const { rows, next } = await request('GET', undefined, '/settlements?' + args);
+      results.replaceChildren();
+      const amounts = value => value === null ? '—' : money(value);
+      table(results, ['Template', 'Entry', 'Payment', 'Settlement', 'Status', 'Credit', 'Debit', 'Gateway fee', 'Tax', 'Match'],
+        rows.map(row => [templateName(row.templateId), row.type, row.paymentId, row.settlementId, row.status,
+          amounts(row.credit), amounts(row.debit), amounts(row.fee), amounts(row.tax), row.match ? 'Matched' : 'Review']),
+        'No EPIC INVITES entries on this page.');
+      if (offset > 0) button(results, 'Previous page', () => load(selectedDay, offset - 50));
+      if (next !== null) button(results, 'Next page', () => load(selectedDay, next));
+    } catch (error) {
+      results.textContent = error.message;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void load(day.value, 0);
+  });
 }
 
 function render() {
@@ -347,6 +394,7 @@ function render() {
   const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings };
   if (draw[section]) draw[section]();
   if (section === 'orders') {
+    drawLiveRevenue();
     drawTestSales();
     element('h2', 'Legacy order records', content);
     table(content, ['Template', 'Amount', 'Status', 'Date'],
