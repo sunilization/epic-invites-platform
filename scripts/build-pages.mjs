@@ -17,4 +17,4 @@ const scriptName = `admin.${scriptHash}.js`;
 await mkdir(versionedAssets, { recursive: true });
 await writeFile(new URL(scriptName, versionedAssets), adminScript);
 await writeFile(new URL('../functions/lib/admin-script.generated.js', import.meta.url),
-  `export const adminScriptUrl = '/admin-assets/versioned/${scriptName}';\n`);
+  `export const adminScriptName = '${scriptName}';\n`);

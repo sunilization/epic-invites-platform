@@ -1,11 +1,11 @@
-import { adminScriptUrl } from '../lib/admin-script.generated.js';
+import { adminScriptName } from '../lib/admin-script.generated.js';
 
 const page = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EPIC INVITES · Administration</title>
-<link rel="stylesheet" href="/admin-assets/admin.css">
+<link rel="stylesheet" href="/admin/assets/admin.css">
 <header><a href="/admin/">EPIC INVITES</a><span>Administration</span><a id="logout" href="/cdn-cgi/access/logout">Sign out</a></header>
 <div class="layout">
 <nav aria-label="Admin sections">
@@ -23,7 +23,7 @@ const page = `<!doctype html>
 <section id="content" aria-labelledby="heading"><h1 id="heading">Overview</h1></section>
 </main>
 </div>
-<script defer src="${adminScriptUrl}"></script>
+<script defer src="/admin/assets/${adminScriptName}"></script>
 </html>
 `;
 
