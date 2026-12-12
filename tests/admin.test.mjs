@@ -1,3 +1,4 @@
+import { onRequestGet as viewLink, onRequestPost as shareLink } from '../functions/api/invitation-link.js';
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -457,6 +458,18 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   assert.equal((await webhook(env.RAZORPAY_LIVE_WEBHOOK_SECRET)).status, 200);
   assert.equal((await webhook(env.RAZORPAY_LIVE_WEBHOOK_SECRET)).status, 200);
   assert.equal((await call(paidDownload, 'paid-download', { attemptToken: 'f'.repeat(64) })).status, 403);
+  assert.equal((await call(shareLink, 'invitation-link', { attemptToken: 'f'.repeat(64) })).status, 403);
+  const issued = await call(shareLink, 'invitation-link', { attemptToken });
+  assert.equal(issued.status, 200);
+  const { url: sharedUrl } = await issued.json();
+  assert.ok(!sharedUrl.includes(attemptToken));
+  const view = tokenUrl => viewLink({ env, request: new Request(tokenUrl) });
+  const invite = await view(sharedUrl);
+  assert.equal(invite.status, 200);
+  assert.equal(invite.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(await invite.text(), /కృష్ణ/);
+  assert.equal((await view(sharedUrl + '0')).status, 404);
+
   const file = await call(paidDownload, 'paid-download', { attemptToken });
   assert.equal(file.status, 200);
   assert.match(await file.text(), /కృష్ణ/);
@@ -487,6 +500,7 @@ test('live checkout isolates records, requires an order opt-in and preserves pay
   refundAmount = 14900;
   paymentStatus = 'refunded';
   assert.equal((await refundWebhook('rfnd_final', refundAmount)).status, 200);
+  assert.equal((await view(sharedUrl)).status, 403);
   assert.equal((await call(paidDownload, 'paid-download', { attemptToken })).status, 403);
   const final = await (await onRequestGet({ env, data: { admin: 'fixture' } })).json();
   assert.ok(final.liveCheckoutRevenue.every(row => row.net === 0 && row.refunded === 19900));

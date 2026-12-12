@@ -1,5 +1,5 @@
 import { countPaidDownload } from './checkout-activity.js';
-import { InputError, frameDocument, json, readLimited } from './catalog.js';
+import { InputError, frameDocument, invitationPolicy, json, readLimited } from './catalog.js';
 import { checkoutBody, classicDraft, htmlAttachment, publishedTemplate } from './checkout-input.js';
 import { exportHTML } from './classic-export.js';
 
@@ -327,25 +327,66 @@ export async function checkoutStatus(request, env) {
   return json({ state, order_id: order.provider_order_id });
 }
 
-export async function paidDownload(request, env) {
-  const input = await checkoutBody(request);
+async function verifiedOrder(env, hash) {
   const db = env.CHECKOUT_DB || env.CATALOG_DB;
-  const order = await getAttempt(db, await attemptHash(input.attemptToken));
+  const order = await getAttempt(db, hash);
   if (order?.state !== 'captured') throw new InputError('A verified, captured payment is required.', 403);
   if (order.captured_at < Math.floor(Date.now() / 1000) - 86_400) {
-    throw new InputError('This download access has expired. Contact support with your order reference.', 410);
+    throw new InputError('This invitation access has expired. Contact support with your order reference.', 410);
   }
   const payment = await provider(env, '/payments/' + order.provider_payment_id);
   if (await reconcile(env, order, order.provider_payment_id, payment) !== 'captured') {
     throw new InputError('A verified, captured payment is required.', 403);
   }
+  return order;
+}
+
+async function invitationArtifact(env, order) {
   const personalized = order.artifact_key.startsWith('checkout/');
   const storage = personalized ? (env.CHECKOUT_MEDIA || env.CATALOG_MEDIA) : env.CATALOG_MEDIA;
   const artifact = await storage.get(order.artifact_key);
-  if (!artifact) throw new InputError('Your download is temporarily unavailable.', 503);
+  if (!artifact) throw new InputError('Your invitation is temporarily unavailable.', 503);
   const source = artifact.body ?? await artifact.text();
   const interactive = !personalized && artifact.customMetadata?.interactive === '1';
+  return { source, interactive, personalized };
+}
+
+export async function paidDownload(request, env) {
+  const input = await checkoutBody(request);
+  const order = await verifiedOrder(env, await attemptHash(input.attemptToken));
+  const { source, interactive, personalized } = await invitationArtifact(env, order);
   const attachment = htmlAttachment(personalized ? source : frameDocument(source, { interactive, downloads: true }), interactive);
-  await countPaidDownload(db, order.attempt_hash, order.template_id).catch(() => {});
+  await countPaidDownload(env.CHECKOUT_DB || env.CATALOG_DB, order.attempt_hash, order.template_id).catch(() => {});
   return attachment;
+}
+
+// Share URLs contain a signed, domain-separated grant, never the buyer's checkout token.
+const sharePayload = hash => encoder.encode('epic-invitation-share-v1:' + hash);
+
+export async function createInvitationLink(request, env) {
+  const { attemptToken } = await checkoutBody(request);
+  const hash = await attemptHash(attemptToken);
+  await verifiedOrder(env, hash);
+  const key = await crypto.subtle.importKey('raw', encoder.encode(env.RAZORPAY_WEBHOOK_SECRET),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signature = hex(new Uint8Array(await crypto.subtle.sign('HMAC', key, sharePayload(hash))));
+  return json({ url: new URL('/api/invitation-link?access=' + hash + '.' + signature, request.url).href });
+}
+
+export async function viewInvitationLink(request, env) {
+  const grant = new URL(request.url).searchParams.get('access');
+  const match = grant?.match(/^([a-f0-9]{64})\.([a-f0-9]{64})$/);
+  if (!match || !await signatureMatches(env.RAZORPAY_WEBHOOK_SECRET, sharePayload(match[1]), match[2])) {
+    throw new InputError('Invitation link not found.', 404);
+  }
+  const order = await verifiedOrder(env, match[1]);
+  const { source, interactive } = await invitationArtifact(env, order);
+  return new Response(frameDocument(source, { interactive }), { headers: {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'private, no-store',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Robots-Tag': 'noindex, nofollow',
+    'Content-Security-Policy': invitationPolicy(interactive) + " frame-ancestors 'none';",
+  } });
 }

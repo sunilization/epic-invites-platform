@@ -183,6 +183,7 @@ footer{border-top:1px solid var(--line);padding:30px;text-align:center;color:var
       </div>
 
       <div class="editor-actions"><button class="small-btn" id="saveBtn">Save draft</button><button class="small-btn" id="downloadBtn">Pay &amp; Download</button><button class="small-btn secondary" id="previewBtn">Refresh preview</button><button class="small-btn danger" id="deleteBtn">Delete draft</button></div>
+      <div class="editor-actions" id="paidSharing" hidden></div>
       <p class="note" id="exportNote">Your draft is saved in this browser on this device. Paid downloads are currently unavailable.</p>
     </section>
     <section class="preview-shell">
@@ -283,13 +284,16 @@ function checkoutModeForCatalog() {
   return 'test';
 }
 
+const verifiedPurchases = new Set();
+
 function checkoutActions(id) {
   const mode = checkoutModeForCatalog();
   const canPay = Boolean(managedCatalog?.[mode + 'Checkout']);
   const tokenKey = 'epic-' + mode + '-checkout:' + id;
   const canRecover = Boolean(managedCatalog?.[mode + 'CheckoutRecovery'] && sessionStorage.getItem(tokenKey));
-  const label = canPay ? (mode === 'live' ? 'Pay & Download' : 'Test Pay & Download') : 'Check payment & download';
-  return { mode, canPay, canRecover, label, tokenKey };
+  const unlocked = verifiedPurchases.has(tokenKey);
+  const label = unlocked ? 'Download HTML' : canPay ? (mode === 'live' ? 'Pay & Unlock Invitation' : 'Test Pay & Unlock Invitation') : 'Check payment & download';
+  return { mode, canPay, canRecover, label, tokenKey, unlocked };
 }
 
 function drawEditorPrice() {
@@ -299,17 +303,24 @@ function drawEditorPrice() {
   const canPay = Boolean(item && !item.free && catalogAvailable && checkout.canPay);
   const canRecover = Boolean(item && !item.free && catalogAvailable && checkout.canRecover);
   const price = document.querySelector('.payment-price');
-  price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : '₹199 '));
-  if (!item) catalogNode('span', 'one-time', price);
-  $('downloadBtn').textContent = canDownload ? 'Download HTML' : (canPay || canRecover) ? checkout.label : 'Checkout unavailable';
-  $('downloadBtn').disabled = (!canDownload && !canPay && !canRecover) || exportPending || paymentPending;
+  price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : 'Select a template'));
+  $('downloadBtn').textContent = canDownload ? 'Download HTML' : (canPay || canRecover || checkout.unlocked) ? checkout.label : 'Checkout unavailable';
+  $('downloadBtn').disabled = (!canDownload && !canPay && !canRecover && !checkout.unlocked) || exportPending || paymentPending;
   $('template').disabled = Boolean(item);
   document.querySelector('.payment-safe').hidden = Boolean(item?.free);
   const paymentBox = $('paymentBox');
   paymentBox.querySelector('p').textContent = item?.free ?
     'Personalise your design and download it as an HTML file.' :
     'Personalise your design and preview it before saving your draft.';
-  paymentBox.querySelector('.note').hidden = Boolean(item?.free) || canPay || canRecover;
+  paymentBox.querySelector('.note').hidden = Boolean(item?.free) || canPay || canRecover || checkout.unlocked;
+  const sharing = $('paidSharing');
+  sharing.replaceChildren();
+  sharing.hidden = !checkout.unlocked;
+  if (checkout.unlocked) {
+    addSharingControls(sharing, checkout);
+    $('exportNote').textContent = 'Payment verified. Anyone with the invitation link can view it until 24 hours after payment.';
+    return;
+  }
   if (canRecover) {
     $('exportNote').textContent = 'New payments are paused. Check your existing payment to download your invitation.';
     return;
@@ -384,9 +395,17 @@ function drawManagedTemplates(items, grid) {
         download.href = media + 'html?download';
       } else {
         const checkout = checkoutActions(id);
-        if (checkout.canPay || checkout.canRecover) {
+        if (checkout.canPay || checkout.canRecover || checkout.unlocked) {
           const button = catalogNode('button', checkout.label, actions);
-          button.addEventListener('click', () => startCheckout(id, item));
+          button.addEventListener('click', async () => {
+            await startCheckout(id, item);
+            if (checkoutActions(id).unlocked && !actions.querySelector('.paid-share-actions')) {
+              button.textContent = 'Download HTML';
+              const sharing = catalogNode('div', null, actions, 'paid-share-actions');
+              addSharingControls(sharing, checkoutActions(id));
+            }
+          });
+          if (checkout.unlocked) addSharingControls(catalogNode('div', null, actions, 'paid-share-actions'), checkout);
         } else {
           catalogNode('p', 'Paid checkout is currently unavailable.', actions);
         }
@@ -542,10 +561,38 @@ function loadRazorpay() {
   return razorpayScript;
 }
 
+function addSharingControls(parent, checkout) {
+  for (const label of ['Copy Invitation Link', 'Share on WhatsApp']) {
+    const button = catalogNode('button', label, parent, 'small-btn');
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        if (!window.confirm('Anyone with this link can see the invitation details until 24 hours after payment. Continue?')) return;
+        const attemptToken = sessionStorage.getItem(checkout.tokenKey);
+        const response = await checkoutPost('invitation-link', { attemptToken });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Could not create the invitation link.');
+        const link = new URL(result.url);
+        if (link.origin !== location.origin || link.pathname !== '/api/invitation-link') throw new Error('Invalid invitation link.');
+        if (label === 'Copy Invitation Link') {
+          await navigator.clipboard.writeText(link.href);
+          toast('Invitation link copied.');
+        } else {
+          location.assign('https://wa.me/?text=' + encodeURIComponent(link.href));
+        }
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+}
+
 async function startCheckout(id, item, draft) {
   if (paymentPending || !catalogAvailable || !item || item.free) return;
   const checkout = checkoutActions(id);
-  if (!checkout.canPay && !checkout.canRecover) return;
+  if (!checkout.canPay && !checkout.canRecover && !checkout.unlocked) return;
   const recoveryOnly = !checkout.canPay;
   paymentPending = true;
   drawEditorPrice();
@@ -555,18 +602,34 @@ async function startCheckout(id, item, draft) {
     let attemptToken = sessionStorage.getItem(storageKey);
     const isRetry = Boolean(attemptToken);
     if (!attemptToken) {
+      if (draft) {
+        if (!current || (projects[current] && projects[current].catalogTemplateId !== id)) current = 'p' + Date.now();
+        projects[current] = draft;
+        try {
+          persist();
+          sessionStorage.setItem('epic-checkout-project:' + id, current);
+        } catch {
+          throw new Error('Your draft could not be saved on this device. Free up browser storage and try again.');
+        }
+      }
       attemptToken = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
       sessionStorage.setItem(storageKey, attemptToken);
     }
     const download = async () => {
       const response = await checkoutPost('paid-download', { attemptToken });
       if (!response.ok) {
+        if ([403, 410].includes(response.status)) verifiedPurchases.delete(storageKey);
         const result = await response.json();
         throw new Error(result.error || 'The verified download is temporarily unavailable.');
       }
       await saveInvitationFile(response);
+      verifiedPurchases.add(storageKey);
       toast('Invitation downloaded.');
     };
+    if (checkout.unlocked) {
+      await download();
+      return;
+    }
     if (recoveryOnly) {
       const status = await checkoutPost('checkout-status', { attemptToken, reconcile: true });
       const current = await status.json();
@@ -598,6 +661,11 @@ async function startCheckout(id, item, draft) {
       }
       if (current.state !== 'pending') throw new Error('This checkout is no longer payable.');
     }
+    if (!Number.isSafeInteger(order.amount) || order.amount < 100 || order.currency !== 'INR') {
+      throw new Error('The checkout price could not be verified.');
+    }
+    if (order.amount !== (item.discount ?? item.price) &&
+        !window.confirm('Your existing order is ' + priceLabel(order.amount) + '. Continue with that order?')) return;
     const keyPattern = checkout.mode === 'live' ? /^rzp_live_[a-zA-Z0-9]+$/ : /^rzp_test_[a-zA-Z0-9]+$/;
     if (!keyPattern.test(order.key_id)) throw new Error('Checkout is unavailable.');
     await loadRazorpay();
@@ -640,7 +708,7 @@ try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}cat
 if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}
 if(!history.state || !history.state.page){history.replaceState({page:'homePage',category:'wedding'},'','#home');}
 else if(history.state.page==='collectionPage'){selectedCategory=history.state.category||'wedding';renderCollection(selectedCategory);page('collectionPage',false);}
-else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';templateId=history.state.templateId??templateId;page('editorPage',false);render();}
+else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';templateId=history.state.templateId??templateId;const savedCheckoutProject=sessionStorage.getItem('epic-checkout-project:'+templateId);if(projects[savedCheckoutProject])load(savedCheckoutProject);page('editorPage',false);render();}
 else{page(history.state.page,false);}
 drawCategories();
 const designPreview = new URLSearchParams(location.search).get('draftTheme');

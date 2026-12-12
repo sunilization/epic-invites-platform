@@ -75,6 +75,10 @@ try {
       }
       if (path === '/api/catalog') return json({ ...catalog, liveCheckout: !paused, liveCheckoutRecovery: paused });
       if (path === '/api/admin') return json(admin);
+      if (path === '/api/invitation-link') {
+        assert.equal(captured, true);
+        return json({ url: 'https://shop.example.test/api/invitation-link?access=fixture' });
+      }
       if (path === '/api/admin/settlements') return json({ next: null, rows: [
         { templateId: item.id, type: 'refund', paymentId: 'pay_fixture', settlementId: 'setl_fixture',
           status: 'Settled', credit: 0, debit: 5000, fee: 0, tax: 0, match: true },
@@ -96,7 +100,13 @@ try {
       }
       return route.fulfill({ status: 404 });
     });
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText(value) { window.copiedInvitation = value; return Promise.resolve(); },
+      } });
+    });
     const page = await context.newPage();
+    page.on('dialog', dialog => dialog.accept());
     page.setDefaultTimeout(7000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -106,7 +116,9 @@ try {
     };
     await page.goto('https://shop.example.test/');
     await openTemplate();
-    const pay = page.getByRole('button', { name: 'Pay & Download', exact: true });
+    await page.locator('#name1').fill('Customer draft fixture');
+    assert.equal(await page.getByRole('button',{name:'Copy Invitation Link'}).count(),0);
+    const pay = page.getByRole('button', { name: 'Pay & Unlock Invitation', exact: true });
     for (const [action, result] of [['Mock Cancel', 'Checkout closed'], ['Mock Fail', 'Payment failed']]) {
       await pay.click();
       await page.getByRole('button', { name: action }).click();
@@ -120,9 +132,13 @@ try {
     assert.match(await readFile(await file.path(), 'utf8'), /Fixture invitation/);
     assert.ok(endpoints.indexOf('/api/verify-payment') < endpoints.indexOf('/api/paid-download'));
     assert.equal(attempts.size, 1);
+    await page.getByRole('button',{name:'Copy Invitation Link'}).click();
+    await page.waitForFunction(() => window.copiedInvitation?.endsWith('access=fixture'));
+    assert.equal(await page.getByRole('button',{name:'Share on WhatsApp'}).isVisible(),true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), true);
     paused = true;
     await page.reload();
+    assert.equal(await page.locator('#name1').inputValue(),'Customer draft fixture');
     const recovery = page.getByRole('button', { name: 'Check payment & download' });
     const createCalls = endpoints.filter(path => path === '/api/create-order').length;
     const recovered = page.waitForEvent('download');
