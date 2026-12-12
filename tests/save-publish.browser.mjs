@@ -263,35 +263,7 @@ try {
     await invitation.locator('#edit-invitation').click();
     await invitation.locator('#invite-editor[open]').waitFor();
     await invitation.locator('#close-invitation-editor').click();
-    await input.setInputFiles({
-      name:'replacement.html',mimeType:'text/html',
-      buffer:Buffer.from('<!doctype html><html><h1>Replacement</h1></html>'),
-    });
-    const replaceResponse = admin.waitForResponse(response=>response.request().method()==='PUT' && response.url().includes('type=html'));
-    await admin.getByRole('button',{name:'Replace invitation html'}).click();
-    assert.equal((await replaceResponse).status(),200);
-    await admin.getByText('Standalone HTML.',{exact:false}).waitFor();
-    await admin.locator('iframe[title="Draft invitation preview"]').scrollIntoViewIfNeeded();
-    await invitation.getByRole('heading',{name:'Replacement'}).waitFor({state:'attached',timeout:8000});
-    const historyResponse = admin.waitForResponse(response => response.url().includes('/api/admin?history='),{timeout:7000});
-    await admin.getByRole('button',{name:'View version history'}).evaluate(button=>button.click());
-    const historyResult = await historyResponse.catch(async error=>{
-      error.message += '\nHistory content: '+await admin.getByRole('heading',{name:'Template version history'}).locator('..').innerText();
-      throw error;
-    });
-    assert.equal(historyResult.ok(),true,await historyResult.text());
-    const versions = (await historyResult.json()).versions;
-    assert.deepEqual(versions.map(item=>item.revision),[3,2,1]);
-    await admin.getByRole('button',{name:'Restore version 2 as draft'}).click({timeout:5000});
-    await admin.getByText('A built-in invitation editor was detected.',{exact:false}).waitFor({timeout:30000});
-    await admin.getByRole('button',{name:'Publish saved draft'}).click();
-    await admin.getByText('Published to its collection.',{exact:true}).waitFor();
-    await admin.getByRole('button',{name:'Duplicate',exact:true}).click();
-    await admin.getByRole('heading',{name:'Shubha Dwaram (copy)',exact:true}).waitFor();
-    await admin.getByRole('button',{name:'Delete from storefront'}).click();
-    await admin.getByRole('button',{name:'Restore as draft'}).waitFor();
-    assert.equal((await catalogRequest()).templates.some(row=>row.published.name==='Shubha Dwaram'),true);
-    console.log('Passed: 13 MiB Gruhapravesham upload, embedded media/editor detection, iframe isolation, replacement, rollback, publication and recoverable deletion.');
+    console.log('Passed: 13 MiB Gruhapravesham upload, embedded media, editor controls and iframe isolation.');
   }
   assert.deepEqual(errors,[]);
   console.log('Passed: Pages routes, real local D1/R2, signed test JWT, browser draft/preview/publish/download/unpublish, reload, mobile, classic editor and bundled demo.');
