@@ -118,9 +118,13 @@ footer .policy-links[hidden]{display:none}footer .policy-links{display:flex;just
 .catalog-price del{opacity:.75;margin-right:.5rem}
 .catalog-links{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
 #catalogContact a{margin-left:1rem}
+#analyticsPreferences{max-width:36rem;margin:12px auto;background:#2b1019;border:1px solid var(--line);border-radius:12px;padding:14px;color:#f0d492;font:14px/1.55 system-ui,sans-serif}
+#analyticsPreferences a,#analyticsSettings{color:#f0d492}
+#analyticsSettings{margin-top:12px;border:0;background:none;text-decoration:underline;cursor:pointer;font:14px system-ui,sans-serif}
+#analyticsPreferences button{margin:8px 4px 0;padding:8px 12px;background:#451624;color:#f0d492;border:1px solid var(--line);border-radius:6px;cursor:pointer}
 </style>
 </head>
-<body>
+<body data-clarity-mask="true">
 <div class="demo-ribbon"><a href="/preview.html" aria-label="Open the free Heritage Scroll invitation demo"><span>HERITAGE SCROLL</span><strong>FREE DEMO</strong><span>Tap to explore&nbsp;→</span></a></div>
 <header class="topbar">
   <a class="brand" href="#" onclick="goHome();return false">EPIC <span>INVITES</span></a>
@@ -201,7 +205,8 @@ footer .policy-links[hidden]{display:none}footer .policy-links{display:flex;just
     </section>
   </div>
 </section>
-<footer>EPIC INVITES · Make every celebration unforgettable <span id="catalogContact"></span><nav class="policy-links" id="footerPolicies" aria-label="Customer policies" hidden><a href="/policies/refunds.html">Refund &amp; Cancellation</a><a href="/policies/terms.html">Terms &amp; Conditions</a><a href="/policies/privacy.html">Privacy</a><a href="/policies/contact.html">Customer Support</a><a href="/policies/delivery.html">Digital Delivery</a></nav></footer>
+<footer>EPIC INVITES · Make every celebration unforgettable <span id="catalogContact"></span><nav class="policy-links" id="footerPolicies" aria-label="Customer policies" hidden><a href="/policies/refunds.html">Refund &amp; Cancellation</a><a href="/policies/terms.html">Terms &amp; Conditions</a><a href="/policies/privacy.html">Privacy</a><a href="/policies/contact.html">Customer Support</a><a href="/policies/delivery.html">Digital Delivery</a></nav><button type="button" id="analyticsSettings" aria-controls="analyticsPreferences" hidden>Analytics preferences</button>
+<div id="analyticsPreferences" hidden><p>Allow Microsoft Clarity to measure how visitors use our public catalogue? This is optional. <a href="/policies/privacy.html">Privacy Policy</a></p><button type="button" id="analyticsAllow">Allow analytics</button><button type="button" id="analyticsDeny">Decline analytics</button></div></footer>
 <div id="toast"></div>
 <script>
 const categories=[
@@ -220,18 +225,21 @@ if(heroArt){heroArt.addEventListener('pointermove',e=>{const r=heroArt.getBoundi
 function artClass(i){return ['','blue','pink','plum'][i%4]}
 function drawCategories(){if(managedCatalog){drawManagedCategories();return}categoryGrid.innerHTML=categories.map(c=>`<article class="category-card" onclick="showCollection('${c.id}')"><div class="category-art"><div class="category-symbol">${c.symbol}</div></div><div class="category-info"><h3>${c.name}</h3><p>${c.desc}</p><span class="text-link">Explore collection&nbsp; →</span></div></article>`).join('')}
 let selectedCategory='wedding';
-function page(id, addHistory=true){
+function page(id, addHistory=true, editorDefaults){
+  const state={page:id,category:selectedCategory,...(id==='editorPage' ? {templateId,editorDefaults} : {})};
+  if (window.epicCatalogAnalytics?.enter(id,state,addHistory) === false) return false;
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   const target=document.getElementById(id); if(!target)return;
   target.classList.add('active');
   if(addHistory){
-    const state={page:id,category:selectedCategory,...(id==='editorPage' ? {templateId} : {})};
     const current=history.state;
     if(!current || current.page!==id || current.category!==selectedCategory || current.templateId!==state.templateId){
       history.pushState(state,'', '#'+id.replace('Page','').toLowerCase());
     }
   }
+  window.epicCatalogAnalytics?.refresh();
   window.scrollTo({top:0,behavior:'smooth'});
+  return true;
 }
 function goHome(){page('homePage')}
 function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:'smooth'}),80)}
@@ -249,7 +257,7 @@ window.addEventListener('popstate',event=>{
   const state=event.state;
   if(!state || !state.page){page('homePage',false);return;}
   if(state.page==='collectionPage'){showCollection(state.category||'wedding',false);return;}
-  if(state.page==='editorPage'){templateId=state.templateId??null;page('editorPage',false);render();return;}
+  if(state.page==='editorPage'){templateId=state.templateId??null;if (page('editorPage',false)) render();return;}
   page(state.page,false);
 });
 function chooseTemplate(name,i){
@@ -259,13 +267,17 @@ function chooseTemplate(name,i){
  }
  const map=['green','blue','floral','plum'];
  templateId=null;
- $('template').value=map[i%map.length];
- $('projectLabel').value=name+' · New project';
- $('eyebrow').value=selectedCategory==='wedding'?'Together with our families':'You are warmly invited';
- $('message').value='request the pleasure of your company as we celebrate this special occasion';
- render();page('editorPage')
+ const editorDefaults={name,theme:map[i%map.length],message:'request the pleasure of your company as we celebrate this special occasion'};
+ if(page('editorPage',true,editorDefaults)) applyTemplateDefaults(editorDefaults);
 }
-function openEditor(){templateId=null;page('editorPage');render()}
+function applyTemplateDefaults({name,theme,category=selectedCategory,message}){
+ $('template').value=theme;
+ $('projectLabel').value=name+' · New project';
+ $('eyebrow').value=category==='wedding'?'Together with our families':'You are warmly invited';
+ if(message) $('message').value=message;
+ render();
+}
+function openEditor(){templateId=null;if(page('editorPage'))render()}
 const $=id=>document.getElementById(id);
 
 function catalogNode(tag, text, parent, className) {
@@ -319,6 +331,7 @@ function policyConsent(parent, onChange) {
 }
 
 function drawEditorPrice() {
+  if (!$("editorPage")) return;
   const item = managedTemplate(templateId);
   const canDownload = Boolean(item?.free && catalogAvailable);
   const checkout = checkoutActions(templateId);
@@ -457,11 +470,8 @@ function drawManagedTemplates(items, grid) {
           return;
         }
         templateId = id;
-        $('template').value = item.theme;
-        $('projectLabel').value = item.name + ' · New project';
-        $('eyebrow').value = item.category === 'wedding' ? 'Together with our families' : 'You are warmly invited';
-        render();
-        page('editorPage');
+        const editorDefaults={name:item.name,theme:item.theme,category:item.category};
+        if(page('editorPage',true,editorDefaults)) applyTemplateDefaults(editorDefaults);
       });
     }
   });
@@ -482,6 +492,7 @@ async function loadCatalog() {
     if (body === lastCatalogBody) { catalogAvailable = true; return; }
     const catalog = JSON.parse(body);
     if (!Array.isArray(catalog.categories) || !Array.isArray(catalog.templates) || !catalog.settings) throw new Error('Catalog unavailable');
+    if (window.epicCatalogAnalytics?.catalog(catalog) === false) return;
     managedCatalog = catalog;
     drawCategories();
     catalogAvailable = true;
@@ -513,7 +524,7 @@ async function loadCatalog() {
     }
     catalogAvailable = true;
     const selected = managedTemplate(templateId);
-    if (selected?.kind === 'classic') $('template').value = selected.theme;
+    if ($('template') && selected?.kind === 'classic') $('template').value = selected.theme;
     render();
     lastCatalogBody = body;
   } catch {
@@ -530,7 +541,7 @@ function defaults(){return {projectLabel:'New Project',template:'green',name1:'Y
 function readForm(){let o={};fields.forEach(k=>o[k]=$(k).value);o.photoData=photoData;o.catalogTemplateId=templateId;return o}
 function writeForm(o){templateId=o.catalogTemplateId||null;fields.forEach(k=>$(k).value=o[k]??'');photoData=o.photoData||'';const item=managedTemplate(templateId);if(item?.kind==='classic')$('template').value=item.theme;render()}
 function toast(s){$('toast').textContent=s;$('toast').style.opacity=1;setTimeout(()=>$('toast').style.opacity=0,1800)}
-function render(){let d=readForm();drawEditorPrice();$('preview').className='invite tem-'+d.template;$('pName1').textContent=d.name1||'Your Name';$('pName2').textContent=d.name2||'Guest Name';$('pEyebrow').textContent=d.eyebrow;$('pMessage').textContent=d.message;$('pDate').textContent=d.date;$('pTime').textContent=d.time;$('pVenue').textContent=d.venue;$('pAddress').textContent=d.address;$('pClosing').textContent=d.closing;$('previewPhoto').style.display=photoData?'block':'none';if(photoData)$('previewPhoto').src=photoData}
+function render(){if (!$("editorPage")) return;let d=readForm();drawEditorPrice();$('preview').className='invite tem-'+d.template;$('pName1').textContent=d.name1||'Your Name';$('pName2').textContent=d.name2||'Guest Name';$('pEyebrow').textContent=d.eyebrow;$('pMessage').textContent=d.message;$('pDate').textContent=d.date;$('pTime').textContent=d.time;$('pVenue').textContent=d.venue;$('pAddress').textContent=d.address;$('pClosing').textContent=d.closing;$('previewPhoto').style.display=photoData?'block':'none';if(photoData)$('previewPhoto').src=photoData}
 function persist(){localStorage.setItem('weddingStudioProjects',JSON.stringify(projects));refreshList()}
 function refreshList(){let s=$('projectSelect');s.innerHTML='';Object.keys(projects).forEach(id=>{let op=document.createElement('option');op.value=id;op.textContent=projects[id].projectLabel||'Untitled';s.append(op)});if(current)s.value=current}
 function save(){if(!current)current='p'+Date.now();projects[current]=readForm();persist();toast('Draft saved on this device')}
@@ -752,11 +763,15 @@ try{projects=JSON.parse(localStorage.getItem('weddingStudioProjects')||'{}')}cat
 if(Object.keys(projects).length){refreshList();load(Object.keys(projects)[0])}else{newProject();render()}
 if(!history.state || !history.state.page){history.replaceState({page:'homePage',category:'wedding'},'','#home');}
 else if(history.state.page==='collectionPage'){selectedCategory=history.state.category||'wedding';renderCollection(selectedCategory);page('collectionPage',false);}
-else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';templateId=history.state.templateId??templateId;const savedCheckoutProject=sessionStorage.getItem('epic-checkout-project:'+templateId);if(projects[savedCheckoutProject])load(savedCheckoutProject);page('editorPage',false);render();}
+else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';templateId=history.state.templateId??templateId;const savedCheckoutProject=sessionStorage.getItem('epic-checkout-project:'+templateId);if(projects[savedCheckoutProject])load(savedCheckoutProject);else if(history.state.editorDefaults)applyTemplateDefaults(history.state.editorDefaults);page('editorPage',false);render();}
 else{page(history.state.page,false);}
 drawCategories();
 const designPreview = new URLSearchParams(location.search).get('draftTheme');
 if (['green','blue','floral','plum'].includes(designPreview)) { $('template').value=designPreview; openEditor(); }
+const analyticsScript=document.createElement('script');
+analyticsScript.src='/assets/catalog-analytics.js';
+analyticsScript.onload=()=>{if(managedCatalog)window.epicCatalogAnalytics?.catalog(managedCatalog);};
+document.head.append(analyticsScript);
 loadCatalog();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') loadCatalog();

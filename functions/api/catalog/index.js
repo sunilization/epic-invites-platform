@@ -17,6 +17,7 @@ export async function onRequestGet({ request, env }) {
     const live = liveCheckoutAvailability(request,env);
     return json({ ...await listCatalog(env.CATALOG_DB), testCheckout, testCheckoutRecovery, businessPolicy,
       policyPreview:isPolicyPreview(request),
+      clarityPolicyReady:Boolean(businessPolicy && published.pages.privacy?.includes('id="optional-analytics"')),
       liveCheckout:live.liveCheckout && Boolean(businessPolicy),
       liveCheckoutRecovery:live.liveCheckoutRecovery || (live.liveCheckout && !businessPolicy),
     });
