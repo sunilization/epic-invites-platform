@@ -516,10 +516,12 @@ function drawManagedTemplates(items, grid) {
         if(page('editorPage',true,editorDefaults)) applyTemplateDefaults(editorDefaults);
       });
     }
-    const suggest = catalogNode('button','Suggestion',info,'suggestion-trigger');
-    suggest.dataset.suggestionId = id;
-    suggest.dataset.suggestionTitle = item.name;
-    suggest.setAttribute('aria-label','Suggestion for ' + item.name);
+    if (location.origin === 'https://codex-premium-public.epic-invites-platform.pages.dev') {
+      const suggest = catalogNode('button','Suggestion',info,'suggestion-trigger');
+      suggest.dataset.suggestionId = id;
+      suggest.dataset.suggestionTitle = item.name;
+      suggest.setAttribute('aria-label','Suggestion for ' + item.name);
+    }
   });
   document.dispatchEvent(new Event('epic:catalogue'));
 }
