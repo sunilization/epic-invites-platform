@@ -72,20 +72,27 @@ function escapeFrameSource(source) {
   return source.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-export function frameDocument(source, { interactive = false, downloads = false, branded = false, sharePreview = false } = {}) {
+export function frameDocument(source, { interactive = false, downloads = false, branded = false, sharePreview = false,
+  guestUrl, qrImage, cover } = {}) {
   const flags = interactive ? 'allow-scripts allow-forms' + (downloads ? ' allow-downloads' : '') : '';
   const policy = invitationPolicy(interactive);
   const preview = sharePreview ?
     '<meta property="og:title" content="You are invited"><meta property="og:type" content="website">' +
     '<meta property="og:description" content="Open to view your invitation.">' +
-    '<meta property="og:image" content="https://epicinvites.co.in/assets/invitation-share.jpg">' +
-    '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' : '';
-  const credit = branded ? '<footer style="padding:12px;text-align:center;background:#451321;color:#f4d899;font:12px Georgia;letter-spacing:2px">EPIC INVITES</footer>' : '';
+    '<meta property="og:image" content="' + escapeFrameSource(cover || 'https://epicinvites.co.in/assets/invitation-share.jpg') + '">' +
+    '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">' +
+    (guestUrl ? '<meta property="og:url" content="' + escapeFrameSource(guestUrl) + '">' : '') : '';
+  const credit = branded && !guestUrl ? '<footer style="padding:12px;text-align:center;background:#451321;color:#f4d899;font:12px Georgia;letter-spacing:2px">EPIC INVITES</footer>' : branded ? '<footer style="padding:16px;text-align:center;background:#451321;color:#f4d899;font:12px Georgia;letter-spacing:2px">' +
+    (qrImage ? '<img style="display:block;margin:0 auto 12px;max-width:92%;height:auto" alt="QR code for this invitation" src="' + escapeFrameSource(qrImage) + '">' : '') +
+    '<span aria-hidden="true" style="display:inline-grid;width:20px;height:20px;place-items:center;border:1px solid #f4d899;border-radius:50%;margin-right:6px">E</span>EPIC INVITES</footer>' : '';
+  const pauseAudio = interactive && guestUrl ? escapeFrameSource(
+    '<script>document.addEventListener("visibilitychange",()=>{if(document.hidden)document.querySelectorAll("audio,video").forEach(media=>media.pause())});</script>'
+  ) : '';
   const prefix = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
     preview + '<title>Invitation</title><style>body{margin:0}iframe{width:100%;height:100dvh;border:0;display:block}</style>' +
-    credit + '<iframe title="Invitation" sandbox="' + flags + '" srcdoc="';
-  const suffix = '"></iframe></html>';
+    (guestUrl ? '' : credit) + '<iframe title="Invitation" sandbox="' + flags + '" srcdoc="';
+  const suffix = pauseAudio + '"></iframe>' + (guestUrl ? credit : '') + '</html>';
   if (typeof source === 'string') return prefix + escapeFrameSource(source) + suffix;
   return source.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
     start(controller) { controller.enqueue(prefix); },

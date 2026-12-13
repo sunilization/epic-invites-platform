@@ -258,6 +258,7 @@ const categories=[
  {id:'housewarming',name:'Housewarming',symbol:'H',desc:'A warm welcome to a beautiful new beginning.',templates:['New Beginnings','Classic Gold','Royal Heritage']}
 ];
 let managedCatalog;
+const freeInvitations = new Map();
 let templateId = null;
 const categoryGrid=document.getElementById('categoryGrid');
 function artClass(i){return ['','blue','pink','plum'][i%4]}
@@ -373,12 +374,13 @@ function drawEditorPrice() {
   if (!$("editorPage")) return;
   const item = managedTemplate(templateId);
   const canDownload = Boolean(item?.free && catalogAvailable);
+  const freeHosted = canDownload && item.kind === 'classic' && managedCatalog?.freeHostedPublishing;
   const checkout = checkoutActions(templateId);
   const canPay = Boolean(item && !item.free && catalogAvailable && checkout.canPay);
   const canRecover = Boolean(item && !item.free && catalogAvailable && checkout.canRecover);
   const price = document.querySelector('.payment-price');
   price.replaceChildren(document.createTextNode(item?.free ? 'Free' : item ? priceLabel(item.discount ?? item.price) : 'Select a template'));
-  $('downloadBtn').textContent = canDownload ? 'Download HTML' : (canPay || canRecover || checkout.unlocked) ? checkout.label : 'Checkout unavailable';
+  $('downloadBtn').textContent = canDownload ? (freeHosted ? 'Publish Invitation' : 'Download HTML') : (canPay || canRecover || checkout.unlocked) ? checkout.label : 'Checkout unavailable';
   const consent = $('editorPolicyConsent');
   if (!consent.firstElementChild) policyConsent(consent, drawEditorPrice);
   const accepted = consent.querySelector('input');
@@ -394,12 +396,17 @@ function drawEditorPrice() {
   document.querySelector('.payment-safe').hidden = Boolean(item?.free);
   const paymentBox = $('paymentBox');
   paymentBox.querySelector('p').textContent = item?.free ?
-    'Personalise your design and download it as an HTML file.' :
+    (freeHosted ? 'Personalise your design and publish a view-only invitation link.' : 'Personalise your design and download it as an HTML file.') :
     'Personalise your design and preview it before saving your draft.';
   paymentBox.querySelector('.note').hidden = Boolean(item?.free) || canPay || canRecover || checkout.unlocked;
   const sharing = $('paidSharing');
   sharing.replaceChildren();
-  sharing.hidden = !checkout.unlocked;
+  const freeLink = freeHosted && freeInvitations.get(templateId);
+  sharing.hidden = !checkout.unlocked && !freeLink;
+  if (freeLink) {
+    addHostedShare(sharing,freeLink.url,'seven days');
+    if (freeLink.ownerCode) addOwnerRecovery(sharing,freeLink.ownerCode);
+  }
   if (checkout.unlocked) {
     addSharingControls(sharing, checkout);
     $('exportNote').textContent = 'Payment verified. Anyone with the invitation link can view it until 24 hours after payment.';
@@ -622,6 +629,12 @@ async function downloadFreeInvitation() {
   exportPending = true;
   drawEditorPrice();
   try {
+    if (managedTemplate(draft.catalogTemplateId)?.kind === 'classic' && managedCatalog?.freeHostedPublishing) {
+      const invitation = await publishFreeInvitation(draft);
+      freeInvitations.set(draft.catalogTemplateId,invitation);
+      toast('Invitation published. Save your private recovery code.');
+      return;
+    }
     const response = await fetch('/api/free-export', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -636,6 +649,57 @@ async function downloadFreeInvitation() {
     exportPending = false;
     drawEditorPrice();
   }
+}
+async function publishFreeInvitation(draft) {
+  const response = await checkoutPost('free-invitation',draft);
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Could not publish the invitation.');
+  const url = new URL(result.url);
+  if (url.origin !== location.origin || url.pathname !== '/api/free-invitation') throw new Error('Invalid guest link.');
+  return { url:url.href, ownerCode:/^[a-f0-9]{64}$/.test(result.ownerCode || '') ? result.ownerCode : null };
+}
+
+function addOwnerRecovery(parent,code) {
+  const details = catalogNode('details',undefined,parent);
+  catalogNode('summary','Save your private recovery code',details);
+  catalogNode('p','Save the code now. Anyone with it can update this invitation until the guest link expires. Share only the guest link.',details);
+  const input = catalogNode('input',undefined,details);
+  input.type = 'password';
+  input.value = code;
+  input.readOnly = true;
+  input.setAttribute('aria-label','Private recovery code');
+  const reveal = catalogNode('button','Show code',details,'small-btn');
+  reveal.onclick = () => {
+    input.type = input.type === 'password' ? 'text' : 'password';
+    reveal.textContent = input.type === 'password' ? 'Show code' : 'Hide code';
+  };
+  const copy = catalogNode('button','Copy recovery code',details,'small-btn');
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(code); toast('Private recovery code copied.'); }
+    catch { input.type = 'text'; input.select(); }
+  };
+  const manage = catalogNode('a','Manage invitation',details,'small-btn');
+  manage.href = '/api/invitation-owner';
+  manage.target = '_blank';
+  manage.rel = 'noopener noreferrer';
+}
+
+function addHostedShare(parent,link,expiry) {
+  const view = catalogNode('a','Open Invitation',parent,'small-btn');
+  view.href=link;
+  view.target='_blank';
+  view.rel='noopener noreferrer';
+  const copy=catalogNode('button','Copy Invitation Link',parent,'small-btn');
+  copy.addEventListener('click',async ()=>{
+    try { await navigator.clipboard.writeText(link); toast('Invitation link copied.'); }
+    catch { window.prompt('Copy your invitation link',link); }
+  });
+  const share=catalogNode('button','Share on WhatsApp',parent,'small-btn');
+  share.addEventListener('click',()=>{
+    if(window.confirm('Anyone with the link can view the invitation for ' + expiry + '. Continue?')) {
+      location.assign('https://wa.me/?text=' + encodeURIComponent(link));
+    }
+  });
 }
 async function saveInvitationFile(response) {
   const url = URL.createObjectURL(await response.blob());

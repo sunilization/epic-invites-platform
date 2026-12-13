@@ -1,3 +1,4 @@
+import { hostedOwnership } from '../../lib/hosted-guest.js';
 import { isPolicyPreview, loadBusinessPolicy, policyVersion, verifiedPublicEmail } from '../../lib/business-policy.js';
 import { json, listCatalog } from '../../lib/catalog.js';
 
@@ -16,6 +17,7 @@ export async function onRequestGet({ request, env }) {
     } : null;
     const live = liveCheckoutAvailability(request,env);
     return json({ ...await listCatalog(env.CATALOG_DB), testCheckout, testCheckoutRecovery, businessPolicy,
+      freeHostedPublishing:hostedOwnership(request) && Boolean(env.CATALOG_MEDIA),
       policyPreview:isPolicyPreview(request),
       clarityPolicyReady:Boolean(businessPolicy && published.pages.privacy?.includes('id="optional-analytics"')),
       liveCheckout:live.liveCheckout && Boolean(businessPolicy),
