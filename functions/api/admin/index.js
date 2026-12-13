@@ -1,3 +1,4 @@
+import { suggestionReviewAvailable } from './suggestions.js';
 import { businessPolicySettings, loadBusinessPolicy, renderPolicyPages, verifiedPublicEmail } from '../../lib/business-policy.js';
 import { liveRevenue } from '../../lib/live-revenue.js';
 import { checkoutActivity } from '../../lib/checkout-activity.js';
@@ -155,8 +156,7 @@ export async function onRequestGet({ env, data, request }) {
         revision:businessDraft.revision, settings:businessDraft.settings, publishedRevision:businessPublished?.revision ?? null,
         supportVerified:Boolean(verifiedPublicEmail(businessDraft.settings,env)),
       } : null,
-      suggestionReview: Boolean(request && env.ADMIN_ORIGIN?.endsWith('.pages.dev') &&
-        new URL(request.url).origin === env.ADMIN_ORIGIN),
+      suggestionReview: suggestionReviewAvailable(request, env),
       audit: audit.results, uploads: Boolean(env.CATALOG_MEDIA), admin: data.admin,
     });
   } catch (error) {

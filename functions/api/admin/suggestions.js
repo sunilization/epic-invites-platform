@@ -6,10 +6,15 @@ const statuses = new Set(['pending', 'reviewed', 'accepted', 'completed', 'rejec
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const now = () => Math.floor(Date.now() / 1000);
 
+export function suggestionReviewAvailable(request, env) {
+  return Boolean(request && issuer(env) && ['https://admin.epicinvites.co.in',
+    'https://admin-management.epic-invites-platform.pages.dev'].includes(env.ADMIN_ORIGIN) &&
+    new URL(request.url).origin === env.ADMIN_ORIGIN);
+}
+
 async function handle({ request, env, data }, operation) {
   // The parent middleware verifies the signed Access assertion and the mutation origin.
-  if (!data?.admin || !issuer(env) || !env.ADMIN_ORIGIN?.endsWith('.pages.dev') ||
-      new URL(request.url).origin !== env.ADMIN_ORIGIN) return json({ error: 'Not found.' }, 404);
+  if (!data?.admin || !suggestionReviewAvailable(request, env)) return json({ error: 'Not found.' }, 404);
   try {
     return await operation(env.CATALOG_DB);
   } catch (error) {

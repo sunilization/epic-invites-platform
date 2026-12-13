@@ -75,7 +75,9 @@ test('suggestions store only validated Preview submissions, suppress spam, and l
       }),
     });
   assert.equal((await review('GET',null,admin,null)).status,404);
-  assert.equal((await review('GET',null,'https://admin.epicinvites.co.in')).status,404);
+  assert.equal((await review('GET',null,'https://admin.epicinvites.co.in',null)).status,404);
+  assert.equal((await review('GET',null,'https://epicinvites.co.in')).status,404);
+  assert.equal((await review('GET',null,'https://admin.epicinvites.co.in')).status,200);
   assert.equal((await review('GET',null,admin,undefined,'?status=invalid')).status,400);
   const pending=(await (await review()).json()).rows;
   assert.equal(pending.length,4);
