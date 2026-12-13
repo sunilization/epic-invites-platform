@@ -1,7 +1,8 @@
 (() => {
   const production = 'epicinvites.co.in';
-  const preview = 'admin-management.epic-invites-platform.pages.dev';
-  if (![production, preview].includes(location.hostname) || location.protocol !== 'https:' ||
+  const previewHosts = ['admin-management.epic-invites-platform.pages.dev','codex-premium-public.epic-invites-platform.pages.dev'];
+  const preview = previewHosts.includes(location.hostname);
+  if (!(location.hostname === production || preview) || location.protocol !== 'https:' ||
       !['/', '/index.html'].includes(location.pathname) || location.search) return;
 
   const key = 'epic-catalog-analytics-v1';
@@ -74,7 +75,7 @@
     catalog(catalog) {
       const inlinePayment = catalog.templates.some(({published}) => published.kind === 'uploaded' && !published.free) &&
         (catalog.liveCheckout || catalog.liveCheckoutRecovery || catalog.testCheckout || catalog.testCheckoutRecovery);
-      eligible = Boolean(!inlinePayment && (location.hostname === preview ? catalog.policyPreview : catalog.clarityPolicyReady));
+      eligible = Boolean(!inlinePayment && (preview ? catalog.policyPreview : catalog.clarityPolicyReady));
       if (attached && !eligible) {
         location.reload();
         return false;

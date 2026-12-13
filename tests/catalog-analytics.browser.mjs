@@ -6,6 +6,8 @@ const { chromium, webkit, devices } = createRequire(import.meta.url)(process.env
 const origin = 'https://admin-management.epic-invites-platform.pages.dev';
 const shop = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const analytics = await readFile(new URL('../assets/catalog-analytics.js', import.meta.url), 'utf8');
+const storefront = await readFile(new URL('../assets/premium-storefront.js', import.meta.url), 'utf8');
+const storefrontCss = await readFile(new URL('../assets/premium-storefront.css', import.meta.url), 'utf8');
 const item = { name: 'Fixture wedding', category: 'wedding', kind: 'classic', theme: 'green', price: 19900 };
 const catalog = {
   categories: [{ id: 'wedding', name: 'Wedding', symbol: 'W' }],
@@ -27,6 +29,9 @@ for (const [engine, device] of [[chromium, 'Desktop Chrome'], [webkit, 'iPhone 1
       }
       if (url.origin !== origin) return route.abort();
       if (url.pathname === '/assets/catalog-analytics.js') return route.fulfill({contentType:'application/javascript',body:analytics});
+      if (url.pathname === '/assets/premium-storefront.js') return route.fulfill({contentType:'application/javascript',body:storefront});
+      if (url.pathname === '/assets/premium-storefront.css') return route.fulfill({contentType:'text/css',body:storefrontCss});
+      if (url.pathname.startsWith('/assets/') || url.pathname === '/favicon.ico') return route.abort();
       if (url.pathname === '/api/catalog') return route.fulfill({json:fixture});
       return route.fulfill({contentType:'text/html',body:shop});
     });

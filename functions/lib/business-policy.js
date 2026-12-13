@@ -12,8 +12,8 @@ const textFields = {
 };
 const numberFields = ['refundWindow','responseMinimum','responseMaximum','initiationDays','creditMinimum','creditMaximum'];
 const enabled = row => row ? { ...row, settings: JSON.parse(row.settings), pages: JSON.parse(row.pages) } : null;
-const previewHost = 'admin-management.epic-invites-platform.pages.dev';
-export const isPolicyPreview = request => new URL(request.url).hostname === previewHost;
+const previewHosts = new Set(['admin-management.epic-invites-platform.pages.dev', 'codex-premium-public.epic-invites-platform.pages.dev']);
+export const isPolicyPreview = request => previewHosts.has(new URL(request.url).hostname);
 export const policyVersion = revision => 'business-policy-' + revision;
 
 export async function loadBusinessPolicy(db, onlyPublished = false) {

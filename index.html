@@ -59,9 +59,8 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192x192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/assets/favicon-512x512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&amp;family=Montserrat:wght@400;500;600;700&amp;family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap" rel="stylesheet">
+<link rel="preload" href="/assets/fonts/cormorant-garamond-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link id="legacyEditorFonts" data-href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&amp;family=Montserrat:wght@400;500;600;700&amp;family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&amp;display=swap" rel="stylesheet">
 <style>
 :root{--maroon:#3b0718;--wine:#4b1023;--wine2:#5a192e;--gold:#d4af62;--gold2:#e9c879;--cream:#f5e8d7;--muted:#cdbcae;--line:rgba(212,175,98,.23);--panel:#260d15}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--maroon);color:var(--cream);font:14px/1.6 Montserrat,Arial,sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer}
@@ -123,27 +122,38 @@ footer .policy-links[hidden]{display:none}footer .policy-links{display:flex;just
 #analyticsSettings{margin-top:12px;border:0;background:none;text-decoration:underline;cursor:pointer;font:14px system-ui,sans-serif}
 #analyticsPreferences button{margin:8px 4px 0;padding:8px 12px;background:#451624;color:#f0d492;border:1px solid var(--line);border-radius:6px;cursor:pointer}
 </style>
+<link rel="stylesheet" href="/assets/premium-storefront.css">
+<script src="/assets/premium-storefront.js" defer></script>
 </head>
 <body data-clarity-mask="true">
 <div class="demo-ribbon"><a href="/preview.html" aria-label="Open the free Heritage Scroll invitation demo"><span>HERITAGE SCROLL</span><strong>FREE DEMO</strong><span>Tap to explore&nbsp;→</span></a></div>
 <header class="topbar">
-  <a class="brand" href="#" onclick="goHome();return false">EPIC <span>INVITES</span></a>
-  <nav class="nav"><button onclick="goHome()">HOME</button><button onclick="showCategories()">COLLECTIONS</button><button onclick="openEditor()">CREATE INVITATION</button></nav>
+  <a class="brand" href="#" onclick="goHome();return false"><img class="brand-mark" src="/assets/favicon-512x512.png" alt="" width="36" height="36"><span>EPIC INVITES</span></a>
+  <nav class="nav" aria-label="Main navigation"><button onclick="goHome()">HOME</button><button onclick="showCategories()">COLLECTIONS</button><button onclick="openEditor()">CREATE INVITATION</button></nav>
 </header>
 
 <section id="homePage" class="page active">
   <p id="announcement" class="catalog-notice" hidden></p>
   <div class="hero">
-    <div>
+    <div class="hero-copy">
       <div class="eyebrow">DIGITAL INVITATIONS · MADE PERSONAL</div>
       <h1 id="homeHeading">Invitations that <em>unfold</em> as you scroll.</h1>
       <p id="homeSubheading">A beautiful invitation for every celebration — thoughtfully designed, easy to personalise and shared as one special link.</p>
       <div class="actions"><button class="btn" onclick="showCategories()">Explore collections</button><button class="btn ghost" onclick="openEditor()">Create your invitation</button></div>
     </div>
     <div class="hero-art" aria-label="Layered invitation cards">
-      <article class="invite-card back"><small>THE CELEBRATION</small><strong>A beautiful<br>beginning</strong></article>
-      <article class="invite-card mid"><small>YOU ARE INVITED</small><strong>With love<br>&amp; joy</strong></article>
+      <article class="invite-card back"><small>THE DAY</small><strong>A new<br>chapter</strong></article>
+      <article class="invite-card mid"><small>INVITED</small><strong>With<br>love</strong></article>
       <article class="invite-card front"><small>EPIC INVITES</small><strong>Save the<br>date</strong></article>
+      <div class="temple-intro" aria-hidden="true">
+        <img class="intro-logo" src="/assets/favicon-512x512.png" alt="" width="118" height="118">
+        <i class="temple-door"></i><i class="temple-door right"></i>
+        <i class="petal" style="--x:17%;--delay:.1s;--drift:35px"></i>
+        <i class="petal" style="--x:33%;--delay:.2s;--drift:-32px"></i>
+        <i class="petal" style="--x:54%;--delay:0s;--drift:28px"></i>
+        <i class="petal" style="--x:66%;--delay:.22s;--drift:36px"></i>
+        <i class="petal" style="--x:81%;--delay:.16s;--drift:-27px"></i>
+      </div>
     </div>
   </div>
   <p id="promotionalOffer" class="catalog-notice" hidden></p>
@@ -205,8 +215,38 @@ footer .policy-links[hidden]{display:none}footer .policy-links{display:flex;just
     </section>
   </div>
 </section>
-<footer>EPIC INVITES · Make every celebration unforgettable <span id="catalogContact"></span><nav class="policy-links" id="footerPolicies" aria-label="Customer policies" hidden><a href="/policies/refunds.html">Refund &amp; Cancellation</a><a href="/policies/terms.html">Terms &amp; Conditions</a><a href="/policies/privacy.html">Privacy</a><a href="/policies/contact.html">Customer Support</a><a href="/policies/delivery.html">Digital Delivery</a></nav><button type="button" id="analyticsSettings" aria-controls="analyticsPreferences" hidden>Analytics preferences</button>
-<div id="analyticsPreferences" hidden><p>Allow Microsoft Clarity to measure how visitors use our public catalogue? This is optional. <a href="/policies/privacy.html">Privacy Policy</a></p><button type="button" id="analyticsAllow">Allow analytics</button><button type="button" id="analyticsDeny">Decline analytics</button></div></footer>
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div><button class="footer-home" type="button" onclick="goHome()">EPIC INVITES</button><p>Thoughtfully designed digital invitations for the moments you celebrate.</p></div>
+    <div><h2>Collections</h2><nav class="footer-categories" id="footerCategories" aria-label="Invitation categories"></nav></div>
+    <div class="footer-contact"><h2>Find us</h2>
+      <a href="mailto:support@epicinvites.co.in">support@epicinvites.co.in</a>
+      <a href="https://www.instagram.com/epicinvites.in/" rel="noopener noreferrer">Instagram</a>
+      <a href="https://www.facebook.com/profile.php?id=61597678642919" rel="noopener noreferrer">Facebook</a>
+      <span id="catalogContact"></span>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    <p>© <span id="copyrightYear">2026</span> EPIC INVITES</p>
+    <nav class="policy-links" id="footerPolicies" aria-label="Customer policies" hidden><a href="/policies/refunds.html">Refund &amp; Cancellation</a><a href="/policies/terms.html">Terms &amp; Conditions</a><a href="/policies/privacy.html">Privacy</a><a href="/policies/contact.html">Customer Support</a><a href="/policies/delivery.html">Digital Delivery</a></nav>
+    <button type="button" id="analyticsSettings" aria-controls="analyticsPreferences" hidden>Analytics preferences</button>
+  </div>
+  <div id="analyticsPreferences" hidden><p>Allow Microsoft Clarity to measure how visitors use our public catalogue? This is optional. <a href="/policies/privacy.html">Privacy Policy</a></p><button type="button" id="analyticsAllow">Allow analytics</button><button type="button" id="analyticsDeny">Decline analytics</button></div>
+</footer>
+<dialog class="suggestion-dialog" id="templateSuggestion" aria-labelledby="suggestionTitle" data-clarity-mask="true">
+  <button class="suggestion-close" type="button" aria-label="Close suggestion">×</button>
+  <h2 id="suggestionTitle">Share a suggestion</h2>
+  <p class="suggestion-template" id="suggestionTemplate"></p>
+  <form>
+    <label>Suggestion <textarea name="message" required minlength="10" maxlength="2000"></textarea></label>
+    <label>Name (optional) <input name="name" maxlength="100" autocomplete="name"></label>
+    <label>Email or phone (optional) <input name="contact" maxlength="120"></label>
+    <label class="suggestion-trap" aria-hidden="true">Leave empty <input name="website" tabindex="-1" autocomplete="off"></label>
+    <p class="suggestion-disclosure">EPIC INVITES uses these details to review your suggestion and follow up if you provide contact information. <a href="/policies/privacy.html">Privacy Policy</a></p>
+    <p role="status" aria-live="polite"></p>
+    <button class="suggestion-submit" type="submit">Submit suggestion</button>
+  </form>
+</dialog>
 <div id="toast"></div>
 <script>
 const categories=[
@@ -220,8 +260,6 @@ const categories=[
 let managedCatalog;
 let templateId = null;
 const categoryGrid=document.getElementById('categoryGrid');
-const heroArt=document.querySelector('.hero-art');
-if(heroArt){heroArt.addEventListener('pointermove',e=>{const r=heroArt.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;heroArt.style.setProperty('--mx',(x*9).toFixed(2)+'deg');heroArt.style.setProperty('--my',(y*-7).toFixed(2)+'deg')});heroArt.addEventListener('pointerleave',()=>{heroArt.style.setProperty('--mx','0deg');heroArt.style.setProperty('--my','0deg')})}
 function artClass(i){return ['','blue','pink','plum'][i%4]}
 function drawCategories(){if(managedCatalog){drawManagedCategories();return}categoryGrid.innerHTML=categories.map(c=>`<article class="category-card" onclick="showCollection('${c.id}')"><div class="category-art"><div class="category-symbol">${c.symbol}</div></div><div class="category-info"><h3>${c.name}</h3><p>${c.desc}</p><span class="text-link">Explore collection&nbsp; →</span></div></article>`).join('')}
 let selectedCategory='wedding';
@@ -238,16 +276,17 @@ function page(id, addHistory=true, editorDefaults){
     }
   }
   window.epicCatalogAnalytics?.refresh();
-  window.scrollTo({top:0,behavior:'smooth'});
+  window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  document.dispatchEvent(new Event('epic:page'));
   return true;
 }
 function goHome(){page('homePage')}
-function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:'smooth'}),80)}
+function showCategories(){page('homePage');setTimeout(()=>document.getElementById('collections').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}),80)}
 function renderCollection(id){
   selectedCategory=id;
   if(managedCatalog){renderManagedCollection(id);return}
   const c=categories.find(x=>x.id===id); if(!c)return;
-  document.getElementById('collectionEyebrow').textContent=c.name.toUpperCase()+' · THE COLLECTION';
+  document.getElementById('collectionEyebrow').textContent='THE COLLECTION';
   document.getElementById('collectionTitle').innerHTML=`${c.name} <em>collection</em>`;
   document.getElementById('collectionCopy').textContent=c.desc;
   document.getElementById('templateGrid').innerHTML=c.templates.map((t,i)=>`<article class="template-card"><div class="template-art ${artClass(i)}"><div class="mini-invite"><small>YOU ARE INVITED</small><b>${t}</b><span style="font:9px Montserrat;margin-top:12px">A SPECIAL DAY</span></div></div><div class="template-info"><h3>${t}${t==='Heritage Scroll'?'<span class="demo-badge">FREE DEMO</span>':''}</h3><button onclick="chooseTemplate('${t}',${i})">${t==='Heritage Scroll'?'Open free demo':'View live demo'}&nbsp; →</button></div></article>`).join('');
@@ -377,8 +416,10 @@ function drawEditorPrice() {
 }
 function drawManagedCategories() {
   categoryGrid.replaceChildren();
+  drawFooterCategories(managedCatalog.categories);
   for (const item of managedCatalog.categories) {
     const card = catalogNode('article', null, categoryGrid, 'category-card');
+    card.dataset.category = item.id;
     const art = catalogNode('div', null, card, 'category-art');
     catalogNode('div', item.symbol, art, 'category-symbol');
     const info = catalogNode('div', null, card, 'category-info');
@@ -399,7 +440,7 @@ function renderManagedCollection(id) {
   const title = $('collectionTitle');
   grid.replaceChildren();
   title.replaceChildren();
-  $('collectionEyebrow').textContent = category ? category.name.toUpperCase() + ' · THE COLLECTION' : 'THE COLLECTION';
+  $('collectionEyebrow').textContent = 'THE COLLECTION';
   title.append(document.createTextNode(category ? category.name + ' ' : ''));
   catalogNode('em', 'collection', title);
   $('collectionCopy').textContent = category?.description || '';
@@ -419,6 +460,7 @@ function drawManagedTemplates(items, grid) {
       image.src = media + 'thumbnail';
       image.alt = '';
       image.loading = 'lazy';
+      image.decoding = 'async';
     } else {
       const miniature = catalogNode('div', null, art, 'mini-invite');
       catalogNode('small', 'YOU ARE INVITED', miniature);
@@ -474,7 +516,22 @@ function drawManagedTemplates(items, grid) {
         if(page('editorPage',true,editorDefaults)) applyTemplateDefaults(editorDefaults);
       });
     }
+    const suggest = catalogNode('button','Suggestion',info,'suggestion-trigger');
+    suggest.dataset.suggestionId = id;
+    suggest.dataset.suggestionTitle = item.name;
+    suggest.setAttribute('aria-label','Suggestion for ' + item.name);
   });
+  document.dispatchEvent(new Event('epic:catalogue'));
+}
+
+function drawFooterCategories(items) {
+  const nav = $('footerCategories');
+  nav.replaceChildren();
+  for (const item of items) {
+    const button = catalogNode('button',item.name,nav);
+    button.type = 'button';
+    button.addEventListener('click',() => showCollection(item.id));
+  }
 }
 let catalogLoading = false;
 let catalogAvailable = false;
@@ -510,7 +567,7 @@ async function loadCatalog() {
     $('footerPolicies').hidden = !(business || managedCatalog.policyPreview);
     const supportEmail = business ? business.supportEmail : settings.contactEmail;
     const supportWhatsapp = business ? business.whatsapp : settings.whatsapp;
-    if (supportEmail) catalogNode('a', 'Email us', contact).href = 'mailto:' + supportEmail;
+    if (supportEmail && supportEmail !== 'support@epicinvites.co.in') catalogNode('a', 'Email us', contact).href = 'mailto:' + supportEmail;
     if (supportWhatsapp) catalogNode('a', 'WhatsApp', contact).href = 'https://wa.me/' + supportWhatsapp;
     const featured = managedCatalog.templates.filter(item => item.published.featured);
     $('featuredCatalog').hidden = !featured.length;
@@ -780,6 +837,7 @@ else if(history.state.page==='collectionPage'){selectedCategory=history.state.ca
 else if(history.state.page==='editorPage'){selectedCategory=history.state.category||'wedding';templateId=history.state.templateId??templateId;const savedCheckoutProject=sessionStorage.getItem('epic-checkout-project:'+templateId);if(projects[savedCheckoutProject])load(savedCheckoutProject);else if(history.state.editorDefaults)applyTemplateDefaults(history.state.editorDefaults);page('editorPage',false);render();}
 else{page(history.state.page,false);}
 drawCategories();
+drawFooterCategories(managedCatalog?.categories || categories);
 const designPreview = new URLSearchParams(location.search).get('draftTheme');
 if (['green','blue','floral','plum'].includes(designPreview)) { $('template').value=designPreview; openEditor(); }
 const analyticsScript=document.createElement('script');
