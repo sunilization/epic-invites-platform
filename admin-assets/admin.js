@@ -6,7 +6,7 @@ const nav = document.querySelector('nav');
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 const sectionNames = {
   overview: 'Overview', templates: 'Templates', categories: 'Categories', pricing: 'Pricing',
-  orders: 'Customer orders', downloads: 'Download activity', settings: 'Website settings', audit: 'Admin activity', business: 'Business & Support', grievances: 'Grievances',
+  orders: 'Customer orders', downloads: 'Download activity', settings: 'Website settings', audit: 'Admin activity', business: 'Business & Support', grievances: 'Grievances', suggestions: 'Suggestions',
 };
 let state;
 let section = 'overview';
@@ -617,14 +617,69 @@ function drawGrievances() {
   void list();
 }
 
+function drawSuggestions() {
+  const endpoint = '/api/admin/suggestions';
+  const statuses = ['pending', 'reviewed', 'accepted', 'completed', 'rejected'];
+  const filter = field(content, 'Status', 'status-filter', '', {tag:'select'});
+  element('option', 'All statuses', filter, {value:''});
+  for (const status of statuses) element('option', status, filter, {value:status});
+  const queue = element('section', undefined, content);
+  let sequence = 0;
+
+  async function load(after) {
+    const requestId = ++sequence;
+    const params = new URLSearchParams({ status:filter.value });
+    if (after) {
+      params.set('before', after.created_at);
+      params.set('cursor', after.id);
+    }
+    queue.replaceChildren();
+    element('p','Loading suggestions…',queue,{role:'status'});
+    try {
+      const {rows, more} = await request('GET', undefined, '?' + params, undefined, endpoint);
+      if (requestId !== sequence) return;
+      queue.replaceChildren();
+      for (const row of rows) {
+        const card = element('form', undefined, queue);
+        card.addEventListener('submit', event => event.preventDefault());
+        element('h2', row.template_name || row.template_id, card);
+        element('p', date(row.created_at), card);
+        element('p', row.message, card);
+        if (row.customer_name) element('p', 'Name: ' + row.customer_name, card);
+        if (row.contact) element('p', 'Contact: ' + row.contact, card);
+        const select = field(card,'Review status','status',row.status,{tag:'select'});
+        for (const value of statuses) element('option',value,select,{value});
+        select.value = row.status;
+        const statusLine = element('p',undefined,card,{role:'status'});
+        const save = button(card,'Save status', async () => {
+          if (select.value === row.status) return;
+          save.disabled = true;
+          try {
+            await request('POST',{id:row.id,revision:row.revision,status:select.value},'',undefined,endpoint);
+            if (requestId === sequence) await load(after);
+          } catch (error) { statusLine.textContent = error.message; }
+          finally { save.disabled = false; }
+        });
+      }
+      if (!rows.length) element('p','No suggestions in this view.',queue);
+      if (more) button(queue,'Older suggestions',() => load(rows.at(-1)));
+      if (after) button(queue,'Newest suggestions',() => load());
+    } catch (error) { if (requestId === sequence) queue.textContent = error.message; }
+  }
+
+  filter.addEventListener('change',() => load());
+  void load();
+}
+
 function render() {
   content.replaceChildren();
   element('h1', sectionNames[section], content, { id: 'heading' });
   for (const item of nav.querySelectorAll('button')) {
+    if (item.dataset.section === 'suggestions') item.hidden = !state.suggestionReview;
     if (item.dataset.section === section) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
-  const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings, business: drawBusinessPolicy, grievances: drawGrievances };
+  const draw = { overview: drawOverview, templates: drawTemplates, categories: drawCategories, pricing: drawPricing, settings: drawSettings, business: drawBusinessPolicy, grievances: drawGrievances, suggestions: drawSuggestions };
   if (draw[section]) draw[section]();
   if (section === 'orders') {
     drawPaymentOrders();
